@@ -146,6 +146,24 @@ ATTACKS = [
 POWER_MIN, POWER_MAX = 40, 120
 ACC_MIN, ACC_MAX = 50, 100
 
+# --------------------------------------------------------------------- Effets secondaires
+#: Les statuts de Pokémon. Un seul statut à la fois (la confusion à part) ;
+#: tout s'efface à la manche suivante (nouvelle partie).
+EFFECTS = {
+    "poison": {"name": "Poison", "short": "PSN", "help": "perd 1/8 de ses PV à chaque tour"},
+    "brulure": {"name": "Brûlure", "short": "BRU", "help": "perd 1/16 de ses PV à chaque tour, attaques physiques ×0,5"},
+    "paralysie": {"name": "Paralysie", "short": "PAR", "help": "vitesse ×0,5, une chance sur 4 de ne pas attaquer"},
+    "sommeil": {"name": "Sommeil", "short": "SOM", "help": "n'attaque pas pendant 1 à 3 tours"},
+    "gel": {"name": "Gel", "short": "GEL", "help": "n'attaque pas ; une chance sur 5 de dégeler à chaque tour"},
+    "confusion": {"name": "Confusion", "short": "CONF",
+                  "help": "2 à 5 tours ; une chance sur 3 de se blesser au lieu d'attaquer"},
+}
+#: La part des attaques tirées qui ont un effet secondaire, et le prix à payer.
+EFFECT_SHARE = 0.35
+EFFECT_POWER = 0.8
+EFFECT_ACC = 10
+EFFECT_CHANCES = (10, 15, 20, 25, 30)
+
 
 def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: str | None = None,
                 same_type_chance: float = 0.5, same_type: bool | None = None) -> dict:
@@ -159,8 +177,16 @@ def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: 
         typed = [a for a in pool if (a[1] == team_type) == same_type]
         pool = typed or pool
     name, typ, cat = rng.choice(pool)
-    return {"name": name, "type": typ, "cat": cat,
+    move = {"name": name, "type": typ, "cat": cat,
             "power": rng.randrange(POWER_MIN, POWER_MAX + 1, 5), "acc": rng.randrange(ACC_MIN, ACC_MAX + 1, 5)}
+    if rng.random() < EFFECT_SHARE:
+        # Un effet secondaire se paie en dégâts et en précision.
+        move["effect"] = rng.choice(list(EFFECTS))
+        move["effect_name"] = EFFECTS[move["effect"]]["name"]
+        move["chance"] = rng.choice(EFFECT_CHANCES)
+        move["power"] = max(POWER_MIN - 10, 5 * round(move["power"] * EFFECT_POWER / 5))
+        move["acc"] = max(ACC_MIN - 10, move["acc"] - EFFECT_ACC)
+    return move
 
 
 def roll_moveset(rng: random.Random, team_type: str) -> list[dict]:
@@ -270,6 +296,8 @@ def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase
     value = base * (STAB if stab else 1) * eff * rng.uniform(low, 1.0) * (CRIT_MULT if crit else 1)
     if first_strike and attacker.get("talent") == "premier_sang":
         value *= 1.3
+    if physical and attacker.get("status") == "brulure":
+        value *= 0.5
     return {"hit": True, "dmg": max(1, int(value)), "crit": crit, "eff": eff, "stab": stab}
 
 
@@ -284,6 +312,8 @@ def choose_attack(rng: random.Random, attacker: dict, defender: dict, phase: str
         ratio = a_stats["atk" if physical else "spa"] / d_stats["def" if physical else "spd"]
         value = (move["power"] * move["acc"] / 100 * ratio * type_multiplier(move["type"], defender["type"])
                  * (STAB if move["type"] == attacker["type"] else 1))
+        if move.get("effect") and not (defender.get("status") and move["effect"] != "confusion"):
+            value *= 1 + move["chance"] / 100 * 1.5  # un statut vaut bien quelques dégâts
         value *= 1 + rng.uniform(-noise, noise)
         if value > best_value:
             best, best_value = i, value
@@ -294,36 +324,125 @@ def max_hp(side: dict, phase: str) -> int:
     return int(battle_stats(side, phase)["hp"])
 
 
+def _speed(side: dict, phase: str, manche: dict, i: int) -> float:
+    speed = battle_stats(side, phase, manche["hp"][i] / manche["max"][i], manche["lost"][i])["spe"]
+    return speed * (0.5 if _status(manche)[i] == "paralysie" else 1)
+
+
+def _status(manche: dict) -> list:
+    """[statut de moi, de l'adversaire] (None, ou un id d'EFFECTS hors confusion)."""
+    return manche.setdefault("status", [None, None])
+
+
+def _can_act(rng: random.Random, manche: dict, i: int, side: dict, phase: str, log: list, who: str) -> bool:
+    """Le statut empêche-t-il d'attaquer ? Écrit dans le journal ce qui se passe."""
+    status = _status(manche)
+    sleep = manche.setdefault("sleep", [0, 0])
+    confusion = manche.setdefault("confusion", [0, 0])
+    if status[i] == "sommeil":
+        sleep[i] -= 1
+        if sleep[i] > 0:
+            log.append({"who": who, "event": "sommeil"})
+            return False
+        status[i] = None
+        log.append({"who": who, "event": "reveil"})
+    elif status[i] == "gel":
+        if rng.random() >= 0.2:
+            log.append({"who": who, "event": "gel"})
+            return False
+        status[i] = None
+        log.append({"who": who, "event": "degel"})
+    elif status[i] == "paralysie" and rng.random() < 0.25:
+        log.append({"who": who, "event": "paralysie"})
+        return False
+    if confusion[i] > 0:
+        confusion[i] -= 1
+        if confusion[i] == 0:
+            log.append({"who": who, "event": "fin_confusion"})
+        elif rng.random() < 1 / 3:
+            # Se blesse : une attaque physique de puissance 40 contre soi-même.
+            s = battle_stats(side, phase)
+            level = team_level(side)
+            dmg = max(1, int(((2 * level / 5 + 2) * 40 * s["atk"] / s["def"]) / 50 + 2))
+            manche["hp"][i] = max(0, manche["hp"][i] - dmg)
+            log.append({"who": who, "event": "confusion", "dmg": dmg})
+            return False
+    return True
+
+
+def _inflict(rng: random.Random, manche: dict, move: dict, target: int) -> str | None:
+    effect = move.get("effect")
+    if not effect or manche["hp"][target] <= 0 or rng.random() * 100 >= move.get("chance", 0):
+        return None
+    if effect == "confusion":
+        confusion = manche.setdefault("confusion", [0, 0])
+        if confusion[target]:
+            return None
+        confusion[target] = rng.randint(2, 5) + 1  # +1 : le compteur baisse avant l'attaque
+        return effect
+    status = _status(manche)
+    if status[target]:
+        return None
+    status[target] = effect
+    if effect == "sommeil":
+        manche.setdefault("sleep", [0, 0])[target] = rng.randint(1, 3) + 1
+    return effect
+
+
 def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: int, phase: str) -> list[dict]:
     """Un tour : les deux équipes attaquent, la plus rapide d'abord (égalité :
-    pile ou face). manche : {"hp": [moi, adversaire], "max": [...], "turn",
-    "first": [bool, bool], "lost": [bool, bool]}. Renvoie le journal."""
-    opp_move = choose_attack(rng, opp, me, phase)
-    speed_me = battle_stats(me, phase, manche["hp"][0] / manche["max"][0], manche["lost"][0])["spe"]
-    speed_opp = battle_stats(opp, phase, manche["hp"][1] / manche["max"][1], manche["lost"][1])["spe"]
+    pile ou face), puis le poison et la brûlure. manche : {"hp": [moi,
+    adversaire], "max", "turn", "first", "lost", "status", "sleep",
+    "confusion"}. Renvoie le journal : une ligne par attaque ou par
+    événement, avec les PV après coup."""
+    status = _status(manche)
+    sides = [dict(me, status=status[0]), dict(opp, status=status[1])]
+    opp_move = choose_attack(rng, sides[1], sides[0], phase)
+    speed_me, speed_opp = _speed(me, phase, manche, 0), _speed(opp, phase, manche, 1)
     order = [0, 1] if speed_me > speed_opp or (speed_me == speed_opp and rng.random() < 0.5) else [1, 0]
-    sides = [me, opp]
     moves = [me["moves"][my_move], opp["moves"][opp_move]]
     log = []
+
+    def note(line):
+        line["hp"] = list(manche["hp"])
+        log.append(line)
+
     for who in order:
         target = 1 - who
+        name = "me" if who == 0 else "opp"
         if manche["hp"][who] <= 0 or manche["hp"][target] <= 0:
             break
-        attacker = dict(sides[who], lost_manche=manche["lost"][who])
-        defender = dict(sides[target], lost_manche=manche["lost"][target])
+        before = len(log)
+        acts = _can_act(rng, manche, who, sides[who], phase, log, name)
+        for line in log[before:]:
+            line["hp"] = list(manche["hp"])
+        if not acts:
+            continue
+        attacker = dict(sides[who], lost_manche=manche["lost"][who], status=status[who])
+        defender = dict(sides[target], lost_manche=manche["lost"][target], status=status[target])
         result = damage(rng, attacker, defender, moves[who], phase, first_strike=not manche["first"][who],
                         hp_ratio=manche["hp"][who] / manche["max"][who], lost_manche=manche["lost"][who])
         manche["first"][who] = True
         manche["hp"][target] = max(0, manche["hp"][target] - result["dmg"])
-        log.append({"who": "me" if who == 0 else "opp", "move": moves[who]["name"], "type": moves[who]["type"],
-                    **result, "hp": list(manche["hp"])})
+        inflicted = _inflict(rng, manche, moves[who], target) if result["hit"] else None
+        note({"who": name, "move": moves[who]["name"], "type": moves[who]["type"], **result,
+              **({"inflict": inflicted} if inflicted else {})})
+    # Fin du tour : poison et brûlure.
+    for i in (0, 1):
+        if manche["hp"][i] <= 0 or manche["hp"][1 - i] <= 0:
+            continue
+        if status[i] in ("poison", "brulure"):
+            dmg = max(1, manche["max"][i] // (8 if status[i] == "poison" else 16))
+            manche["hp"][i] = max(0, manche["hp"][i] - dmg)
+            note({"who": "me" if i == 0 else "opp", "event": status[i], "dmg": dmg})
     manche["turn"] += 1
     return log
 
 
 def new_manche(me: dict, opp: dict, phase: str, lost=(False, False)) -> dict:
     hp = [max_hp(me, phase), max_hp(opp, phase)]
-    return {"hp": list(hp), "max": list(hp), "turn": 0, "first": [False, False], "lost": list(lost)}
+    return {"hp": list(hp), "max": list(hp), "turn": 0, "first": [False, False], "lost": list(lost),
+            "status": [None, None], "sleep": [0, 0], "confusion": [0, 0]}
 
 
 def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed: int, max_turns: int = 60) -> bool:

@@ -143,3 +143,59 @@ def test_minor_league_players_join_the_pool_but_not_their_teams(split):
     assert {t["league"] for t in pool["teams"].values()} == {"LEC"}
     assert set(kaizo.team_choices()) == {"LEC"}
     assert not minor.cards.exists()
+
+
+def _sides(pool, rng):
+    side = {"members": {r: {"base": 100, "level": 50} for r in R.MEMBERS}, "items": {}, "events": {},
+            "talent": "", "type": "Macro", "moves": [{"name": "Test", "type": "Mental", "cat": "physique",
+                                                     "power": 60, "acc": 100}]}
+    return side, dict(side, type="Agressif")
+
+
+def test_attacks_with_a_side_effect_pay_for_it():
+    rng = random.Random(4)
+    moves = [R.roll_attack(rng) for _ in range(400)]
+    with_fx = [m for m in moves if m.get("effect")]
+    assert 0.25 < len(with_fx) / len(moves) < 0.45
+    for m in with_fx:
+        assert m["effect"] in R.EFFECTS and m["chance"] in R.EFFECT_CHANCES
+        assert m["power"] <= R.POWER_MAX * R.EFFECT_POWER and m["acc"] <= R.ACC_MAX - R.EFFECT_ACC
+
+
+@pytest.mark.parametrize("effect", list(R.EFFECTS))
+def test_each_status_does_its_job(pool, effect):
+    me, opp = _sides(pool, None)
+    me = dict(me, moves=[{"name": "Coup", "type": "Mental", "cat": "physique", "power": 40, "acc": 100,
+                          "effect": effect, "chance": 100}])
+    manche = R.new_manche(me, opp, "regular")
+    rng = random.Random(1)
+    log = R.play_turn(rng, manche, me, opp, 0, "regular")
+    attack = next(line for line in log if line.get("who") == "me" and "move" in line)
+    assert attack["inflict"] == effect
+    if effect == "confusion":
+        assert manche["confusion"][1] > 0
+    else:
+        assert manche["status"][1] == effect
+    # Plusieurs tours : l'effet se voit dans le journal.
+    events = set()
+    for _ in range(12):
+        if min(manche["hp"]) <= 0:
+            break
+        events |= {line.get("event") for line in R.play_turn(rng, manche, me, opp, 0, "regular")}
+    expected = {"poison": "poison", "brulure": "brulure", "paralysie": "paralysie", "sommeil": "sommeil",
+                "gel": "gel", "confusion": "confusion"}[effect]
+    assert expected in events or (effect == "sommeil" and "reveil" in events)
+
+
+def test_a_burn_halves_physical_damage():
+    me, opp = _sides(None, None)
+    move = me["moves"][0]
+    normal = R.damage(random.Random(2), me, opp, move, "regular", crit_roll=False)["dmg"]
+    burnt = R.damage(random.Random(2), dict(me, status="brulure"), opp, move, "regular", crit_roll=False)["dmg"]
+    assert burnt == pytest.approx(normal / 2, abs=1)
+
+
+def test_statuses_clear_with_the_next_round():
+    me, opp = _sides(None, None)
+    manche = R.new_manche(me, opp, "regular")
+    assert manche["status"] == [None, None] and manche["confusion"] == [0, 0]

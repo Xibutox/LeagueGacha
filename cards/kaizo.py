@@ -462,7 +462,8 @@ def plan_playoff_match(state: dict, rng: random.Random) -> None:
         opp = pair[0] if rng.random() < win_prob(state, pair[0], pair[1], level, "playoffs") else pair[1]
     else:
         # L'adversaire sort des matchs simulés de l'autre côté du tableau : les plus forts passent plus souvent.
-        candidates = [s for s in others if s not in b.get("eliminated", [])] or others
+        candidates = ([s for s in others if s not in b.get("eliminated", [])] or others
+                      or [s for s in seeds if s != me])  # ligue minuscule : revanche en finale
         weights = [math.exp(R.strength(quick_side(state, s, level), "playoffs") * 2) for s in candidates]
         opp = rng.choices(candidates, weights=weights)[0]
     b["name"] = name
@@ -549,6 +550,8 @@ def play(run: KaizoRun, move: int) -> dict:
     opp = match["opp_side"]
     manche = match["manche"]
     log = R.play_turn(rng, manche, me, opp, move, match["phase"])
+    match["log_max"] = list(manche["max"])
+    state["last_turn"] = {"log": log, "max": list(manche["max"])}
     if manche["turn"] >= 60 and min(manche["hp"]) > 0:  # garde-fou : le plus de PV restants gagne
         manche["hp"][1 if manche["hp"][0] / manche["max"][0] >= manche["hp"][1] / manche["max"][1] else 0] = 0
     match["log"] = log

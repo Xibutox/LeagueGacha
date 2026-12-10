@@ -36,21 +36,71 @@
 .kz-standings li.is-me, .kz-board li.is-me { color: var(--hextech); font-weight: 700; }
 .kz-actions { display: flex; gap: 10px; margin-top: 12px; }
 .kz-help ul { padding-left: 1.1em; }
-/* Combat */
-.kz-battle { max-width: 860px; margin: 0 auto; }
+/* Combat : la scène au centre, les fiches des deux équipes sur les côtés. */
+.kz-battle-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr) 230px; gap: 18px; align-items: start;
+  max-width: 1320px; margin: 0 auto; }
+.kz-battle { min-width: 0; }
 .kz-score { text-align: center; font: 700 1.1rem/1.4 var(--display); margin-bottom: 14px; letter-spacing: .04em; }
-.kz-arena { display: grid; gap: 28px; padding: 24px; background: linear-gradient(180deg, var(--rift-2), var(--abyss)); border: 1px solid var(--steel); }
-.kz-side { max-width: 420px; }
-.kz-side.is-me { justify-self: end; width: 100%; }
-.kz-name { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 1.1rem; }
+.kz-arena { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "ohud ocrest" "mcrest mhud";
+  gap: 22px 28px; align-items: center; padding: 22px 26px; background: linear-gradient(180deg, var(--rift-2), var(--abyss));
+  border: 1px solid var(--steel); overflow: hidden; }
+.kz-plate.is-opp { grid-area: ohud; }
+.kz-plate.is-me { grid-area: mhud; }
+.kz-crest.is-opp { grid-area: ocrest; justify-self: end; }
+.kz-crest.is-me { grid-area: mcrest; justify-self: start; }
+.kz-crest { --kz: var(--steel); width: 108px; height: 108px; display: grid; place-items: center; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--rift-2), var(--abyss)); border: 3px solid var(--kz);
+  position: relative; z-index: 1; will-change: transform; }
+.kz-crest img { width: 74%; height: 74%; object-fit: contain; }
+.kz-crest span { font: 800 1.5rem/1 var(--display); letter-spacing: .02em; }
+.kz-crest[data-type="Agressif"] { --kz: #e5484d; }
+.kz-crest[data-type="Macro"] { --kz: #3fa7d6; }
+.kz-crest[data-type="Mental"] { --kz: #a27cf0; }
+.kz-crest[data-type="Mécanique"] { --kz: #f0b429; }
+.kz-crest[data-type="Défensif"] { --kz: #52b788; }
+.kz-crest.is-down { opacity: .35; filter: grayscale(1); transition: opacity .6s, filter .6s; }
+.kz-name { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-bottom: 6px; font-size: 1.1rem; }
 .kz-hp { height: 14px; background: var(--abyss); border: 1px solid var(--steel); }
 .kz-hp span { display: block; height: 100%; width: 100%; background: #52b788; transition: width .5s ease-out; }
 .kz-hp span.is-mid { background: #f0b429; }
 .kz-hp span.is-low { background: #e5484d; }
+.kz-status { display: inline-block; margin-right: 4px; padding: 1px 6px; font: 700 .72rem/1.4 var(--display); color: #10131c;
+  background: #8892a6; cursor: help; }
+.kz-status[data-effect="poison"], .kz-effect[data-effect="poison"] { --fx: #a27cf0; }
+.kz-status[data-effect="brulure"], .kz-effect[data-effect="brulure"] { --fx: #e5484d; }
+.kz-status[data-effect="paralysie"], .kz-effect[data-effect="paralysie"] { --fx: #f0b429; }
+.kz-status[data-effect="sommeil"], .kz-effect[data-effect="sommeil"] { --fx: #8892a6; }
+.kz-status[data-effect="gel"], .kz-effect[data-effect="gel"] { --fx: #7cc8f0; }
+.kz-status[data-effect="confusion"], .kz-effect[data-effect="confusion"] { --fx: #f08bd0; }
+.kz-status[data-effect] { background: var(--fx); }
+.kz-effect { display: inline-block; margin-top: 2px; padding: 0 6px; font-size: .78rem; border: 1px solid var(--fx, var(--steel));
+  color: var(--fx, var(--text)); }
+/* Les fiches latérales */
+.kz-panel { padding: 14px 14px 10px; background: var(--rift-2); border: 1px solid var(--steel); font-size: .92rem; }
+.kz-panel h2 { margin: 0 0 8px; font-size: 1.05rem; }
+.kz-panel-tags { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 4px; }
+.kz-panel-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.kz-panel-table th, .kz-panel-table td { padding: 5px 4px; border-bottom: 1px solid var(--steel); text-align: left; vertical-align: top; }
+.kz-panel-table thead th { color: var(--muted); font: 600 .75rem/1 var(--display); }
+.kz-panel-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.kz-panel-note { display: block; font-size: .75rem; color: var(--muted); }
+.kz-panel-note.is-good { color: #52b788; }
+.kz-panel-note.is-bad { color: #e5484d; }
+@media (max-width: 1180px) {
+  .kz-battle-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .kz-battle { grid-column: 1 / -1; grid-row: 1; }
+}
+@media (max-width: 700px) {
+  .kz-battle-layout { grid-template-columns: 1fr; }
+  .kz-arena { padding: 16px; gap: 16px; }
+  .kz-crest { width: 76px; height: 76px; }
+  .kz-crest span { font-size: 1.1rem; }
+}
 .kz-log { min-height: 120px; margin: 14px 0; padding: 10px 14px; background: var(--rift-2); border: 1px solid var(--steel); }
 .kz-log p { margin: 4px 0; }
 .kz-log p.is-opp { color: var(--muted); }
 .kz-log p.kz-manche { color: var(--gold); font-weight: 700; }
+.kz-log p.is-effect { font-style: italic; }
 .kz-movegrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .kz-move { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; padding: 12px 14px; text-align: left; cursor: pointer;
   background: var(--rift-2); color: var(--text); border: 1px solid var(--steel); border-left: 6px solid var(--kz, var(--steel)); font: inherit; }

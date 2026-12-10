@@ -12,6 +12,8 @@ from django.views.decorators.http import require_POST
 
 from . import kaizo
 from . import kaizo_rules as R
+from esport.models import Team
+
 from .models import KaizoRecord, KaizoRun
 from .services import GameError
 
@@ -143,28 +145,80 @@ def kaizo_mercato(request, run):
 
 
 # --------------------------------------------------------------------- Combat
+def _logos(*team_ids) -> dict:
+    out = {}
+    for team in Team.objects.filter(pk__in=[int(t) for t in team_ids if t]):
+        try:
+            out[str(team.pk)] = team.logo.url if team.logo else ""
+        except ValueError:
+            out[str(team.pk)] = ""
+    return out
+
+
+def _status_of(manche: dict, i: int) -> list[dict]:
+    """Les statuts affichés d'un camp : [{"id", "short", "name", "help"}]."""
+    out = []
+    status = (manche.get("status") or [None, None])[i]
+    if status:
+        out.append({"id": status, **R.EFFECTS[status]})
+    if (manche.get("confusion") or [0, 0])[i]:
+        out.append({"id": "confusion", **R.EFFECTS["confusion"]})
+    return out
+
+
 def battle_payload(run: KaizoRun) -> dict:
     state = run.state
     match = state.get("match")
     me = state["me"]
-    out = {"score": state["score"], "result": state.get("result")}
+    out = {"score": state["score"], "result": state.get("result"), "effects": R.EFFECTS}
     if not match:
+        last = state.get("last_turn") or {}
+        out["log"] = _log_lines(last.get("log", []), last.get("max", [1, 1]))
         return out
     opp_team = state["world"]["teams"][match["opp"]]
+    my_team = state["world"]["teams"][state["team"]]
     manche = match["manche"]
+    logos = _logos(state["team"], match["opp"])
+    side = kaizo.my_side(state, match["me_events"])
+    values = R.battle_stats(side, match["phase"])
+    sheet = []
+    for row in kaizo.team_sheet(state):
+        event = match["me_events"].get(row["role"])
+        sheet.append({"role": row["role"], "ign": row["ign"], "level": row["level"], "stat": row["stat_label"],
+                      "value": int(values[row["stat"]]), "item": row["item"]["name"] if row["item"] else "",
+                      "event": event})
+    roster = [{"role": role, "ign": kaizo.member_info(state, opp_team["roster"].get(role))["ign"],
+               "event": match["opp_side"]["events"].get(role)} for role in R.MEMBERS]
     out.update({
-        "me": {"name": run.team_name, "type": me["type"], "talent": R.TALENTS[me["talent"]]["name"],
+        "me": {"name": run.team_name, "short": my_team["short"], "logo": logos.get(state["team"], ""),
+               "type": me["type"], "talent": R.TALENTS[me["talent"]]["name"],
+               "talent_help": R.TALENTS[me["talent"]]["text"],
                "level": round(kaizo.team_level_of(state)), "hp": manche["hp"][0], "max": manche["max"][0],
-               "moves": me["moves"], "events": match["me_events"]},
-        "opp": {"name": opp_team["name"], "type": opp_team["type"],
-                "level": round(R.team_level(match["opp_side"])), "hp_pct": round(100 * manche["hp"][1] / manche["max"][1], 1),
-                "items": len(match["opp_side"]["items"]), "events": match["opp_side"]["events"]},
-        "wins": match["wins"], "bo": match["bo"], "log": match.get("log", []), "manche_over": match.get("manche_over"),
+               "moves": me["moves"], "events": match["me_events"], "status": _status_of(manche, 0),
+               "sheet": sheet},
+        "opp": {"name": opp_team["name"], "short": opp_team["short"], "logo": logos.get(match["opp"], ""),
+                "type": opp_team["type"], "level": round(R.team_level(match["opp_side"])),
+                "hp_pct": round(100 * manche["hp"][1] / manche["max"][1], 1),
+                "items": len(match["opp_side"]["items"]), "events": match["opp_side"]["events"],
+                "status": _status_of(manche, 1), "roster": roster},
+        "wins": match["wins"], "bo": match["bo"], "manche_over": match.get("manche_over"),
         "round": kaizo.ROUND_LABELS.get(match.get("round") or "", ""), "phase": match["phase"],
     })
-    # Les PV adverses ne se voient qu'en pourcentage : pas de stats de l'adversaire.
-    for line in out["log"]:
-        line.pop("hp", None)
+    out["log"] = _log_lines(match.get("log", []), match.get("log_max") or manche["max"])
+    return out
+
+
+def _log_lines(lines: list[dict], max_hp: list[int]) -> list[dict]:
+    """Le journal du dernier tour, avec les PV après chaque ligne : les
+    miens en valeur, ceux de l'adversaire en pourcentage seulement (pas de
+    stats adverses). max_hp : ceux de la manche du tour (elle a pu finir)."""
+    out = []
+    for line in lines:
+        line = dict(line)
+        hp = line.pop("hp", None)
+        if hp:
+            line.update(me_hp=hp[0], me_max=max_hp[0], opp_pct=round(100 * hp[1] / max(1, max_hp[1]), 1))
+        out.append(line)
     return out
 
 
