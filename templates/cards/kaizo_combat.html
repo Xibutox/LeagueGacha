@@ -39,6 +39,7 @@
         <button type="button" data-kz-speed="rapide" aria-pressed="false">Rapide</button>
         <button type="button" data-kz-speed="instant" aria-pressed="false">Instantanée</button>
       </div>
+      <button type="button" id="kz-sound" class="kz-sound" aria-pressed="true">Son activé</button>
       <p class="small muted kz-keys"><kbd>1</kbd>–<kbd>4</kbd> attaquer · <kbd>Espace</kbd> passer l'animation · <kbd>Entrée</kbd> continuer</p>
     </div>
     <div class="kz-movegrid" id="kz-moves"></div>
@@ -75,4 +76,4 @@
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=41" defer></script><script src="{% static 'js/kaizo.js' %}?v=41" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=41" defer></script><script src="{% static 'js/kaizo.js' %}?v=43" defer></script>{% endblock %}

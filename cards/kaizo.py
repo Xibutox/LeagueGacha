@@ -683,7 +683,8 @@ def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
         me["offer"] = offer
     opp = state["world"]["teams"][match["opp"]]
     state["history"].append({"stage": state["stage"], "opp": match["opp"], "won": won, "wins": match["wins"],
-                             "phase": phase, "points": points})
+                             "phase": phase, "points": points, "round": match.get("round") or "",
+                             "item": item["name"] if item else "", "held": found or ""})
     state["result"] = {"kind": "match", "won": won, "wins": match["wins"], "opp": opp["name"], "points": points,
                        "money": money, "item": item, "held": found, "evolutions": gained, "offer": offer,
                        "level": level, "level_before": before_level}
@@ -946,6 +947,28 @@ def team_sheet(state: dict) -> list[dict]:
                     "evolutions": m["evolutions"], "wins": m["wins"], "threshold": m["threshold"],
                     "origin": info.get("origin", "")})
     return out
+
+
+def history_rows(state: dict, held: dict | None = None) -> list[dict]:
+    """L'historique de l'année, du plus récent au plus ancien, par étape."""
+    held = held or {}
+    groups = []
+    for h in state["history"]:
+        stage = YEAR[h["stage"]] if h["stage"] < len(YEAR) else None
+        label = stage_label(stage) if stage else ""
+        if not groups or groups[-1]["stage"] != h["stage"]:
+            groups.append({"stage": h["stage"], "label": label, "rows": [], "wins": 0, "losses": 0, "points": 0})
+        g = groups[-1]
+        team = state["world"]["teams"].get(h["opp"], {})
+        g["rows"].append({"opp": team.get("name", "?"), "short": team.get("short", ""), "won": h["won"],
+                          "wins": h["wins"], "points": h["points"], "round": ROUND_LABELS.get(h.get("round") or "", ""),
+                          "item": h.get("item", ""), "held": held.get(h.get("held") or "")})
+        g["wins" if h["won"] else "losses"] += 1
+        g["points"] += h["points"]
+    for g in groups:
+        g["rows"].reverse()
+    groups.reverse()
+    return groups
 
 
 def snapshot(state: dict) -> dict:

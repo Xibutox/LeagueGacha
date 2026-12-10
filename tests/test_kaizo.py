@@ -368,3 +368,13 @@ def test_equipment_items_get_a_matching_lol_icon(db):
     assert icons["spe"].endswith("/img/item/1001.png")  # la vitesse : des bottes
     assert icons["atk"].endswith("/img/item/1038.png")  # l'Attaque : une épée
     assert {stat for _, stat in R.ITEMS} <= set(R.ITEM_ICON)
+
+
+def test_history_rows_group_matches_by_stage(pool):
+    team = next(iter(pool["teams"]))
+    state = sim.play_year(pool, team, "historique")
+    groups = kaizo.history_rows(state, kaizo.R.HELD)
+    assert sum(len(g["rows"]) for g in groups) == len(state["history"])
+    assert sum(g["wins"] for g in groups) == sum(1 for h in state["history"] if h["won"])
+    assert groups[0]["stage"] == state["history"][-1]["stage"]  # le plus récent d'abord
+    assert all(g["label"] for g in groups)

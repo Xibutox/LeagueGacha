@@ -48,6 +48,26 @@
     <div><span class="muted small">Niveau</span><b>{{ level }}</b></div>
     <div><span class="muted small">Score</span><b>{{ state.score }}</b></div>
     <div><span class="muted small">Argent</span><b>{{ me.money }} $</b></div>
+    <div class="kz-hud-next">
+      {% if result %}
+        <span class="muted small">Dernier match</span>
+        <b>{% if result.kind == "match" %}{% if result.won %}Victoire{% else %}Défaite{% endif %} {{ result.wins.0 }}–{{ result.wins.1 }}{% else %}Fin d'étape{% endif %}</b>
+      {% elif mercato %}
+        <span class="muted small">À suivre</span><b>Mercato</b>
+      {% elif planned %}
+        <span class="muted small">À suivre{% if round_label %} · {{ round_label }}{% endif %}</span>
+        <b>{{ opp.short }} · Bo{{ planned.bo }}</b>
+      {% endif %}
+    </div>
+    {% if result or mercato or planned %}<div class="kz-hud-action">
+      {% if result %}
+        <form method="post" action="{% url 'cards:kaizo_continue' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Continuer <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
+      {% elif mercato %}
+        <form method="post" action="{% url 'cards:kaizo_mercato' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Split suivant <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
+      {% elif planned %}
+        <form method="post" action="{% url 'cards:kaizo_match' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Jouer <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
+      {% endif %}
+    </div>{% endif %}
   </section>
 
   {% if result %}
@@ -65,7 +85,7 @@
     {% endif %}
     {% if result.note %}<p><b>{{ result.note }}</b></p>{% endif %}
     {% if result.text %}<p>{{ result.text }}</p>{% endif %}
-    <form method="post" action="{% url 'cards:kaizo_continue' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Continuer <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
+    <form method="post" action="{% url 'cards:kaizo_continue' %}">{% csrf_token %}<button class="btn btn-gold">Continuer</button></form>
   </section>
   {% endif %}
 
@@ -116,7 +136,7 @@
           {% if opp.tier == "top" %}<span class="muted small">grande équipe</span>{% endif %}
           {% if scout.wins or scout.losses %}<span class="small">Déjà affrontée : {{ scout.wins }} victoire{{ scout.wins|pluralize }}, {{ scout.losses }} défaite{{ scout.losses|pluralize }}</span>{% endif %}</p>
       </div>
-      <form method="post" action="{% url 'cards:kaizo_match' %}" class="kz-next-play" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Jouer le match <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
+      <form method="post" action="{% url 'cards:kaizo_match' %}" class="kz-next-play">{% csrf_token %}<button class="btn btn-gold">Jouer le match</button></form>
     </div>
     <h3 class="kz-notes-title">Ton carnet sur {{ opp.short }}</h3>
     <ul class="kz-notes">
@@ -146,6 +166,7 @@
     <h2>Ton équipe</h2>
     <p><span class="kz-type" data-type="{{ me.type }}">{{ me.type }}</span>
       <b>{{ talent.name }}</b> <span class="muted small">{{ talent.text }}</span></p>
+    <div class="kz-scroll" tabindex="0" role="region" aria-label="Feuille d'équipe">
     <table class="kz-sheet">
       <thead><tr><th scope="col">Poste</th><th scope="col">Membre</th><th scope="col">Stat</th><th scope="col" class="num">Niv.</th>
         <th scope="col" class="num">Valeur</th><th scope="col">Potentiel</th><th scope="col">Objet</th></tr></thead>
@@ -167,6 +188,7 @@
       {% endfor %}
       </tbody>
     </table>
+    </div>
     <h3>Attaques</h3>
     <ul class="kz-move-list">
       {% for m in me.moves %}<li>{% include "cards/_kaizo_move.html" with team_type=me.type %}</li>{% endfor %}
@@ -212,6 +234,30 @@
       <p class="muted small">Un objet ne renforce que la stat de son type : un objet d'Attaque sert sur le Bot, un objet de PV sur le coach.</p>
     {% endif %}
   </section>
+
+  {% if history %}
+  <section class="panel kz-history">
+    <details{% if record_year.0|add:record_year.1 <= 12 %} open{% endif %}>
+      <summary><h2>Historique de l'année</h2><span class="muted">{{ record_year.0 }} victoire{{ record_year.0|pluralize }}, {{ record_year.1 }} défaite{{ record_year.1|pluralize }}</span></summary>
+      {% for g in history %}
+        <h3>{{ g.label }} <span class="muted small">{{ g.wins }}–{{ g.losses }}{% if g.points %} · {{ g.points }} point{{ g.points|pluralize }}{% endif %}</span></h3>
+        <table class="kz-history-table">
+          <thead><tr><th scope="col">Adversaire</th><th scope="col">Résultat</th><th scope="col" class="num">Points</th><th scope="col">Trouvé</th></tr></thead>
+          <tbody>
+          {% for r in g.rows %}
+            <tr class="{% if r.won %}is-win{% else %}is-loss{% endif %}">
+              <th scope="row">{{ r.opp }}{% if r.round %} <span class="muted small">{{ r.round }}</span>{% endif %}</th>
+              <td><b>{% if r.won %}V{% else %}D{% endif %}</b> {{ r.wins.0 }}–{{ r.wins.1 }}</td>
+              <td class="num">{% if r.points %}+{{ r.points }}{% else %}—{% endif %}</td>
+              <td class="small">{% if r.held %}<img src="{{ r.held.icon }}" alt="" width="18" height="18" class="kz-log-icon">{{ r.held.name }}{% endif %}{% if r.held and r.item %} · {% endif %}{{ r.item }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      {% endfor %}
+    </details>
+  </section>
+  {% endif %}
 
   {% if standings %}
   <section class="panel">

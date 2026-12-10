@@ -78,6 +78,8 @@ def kaizo_home(request):
     ctx.update({
         "held": held.get(me.get("held") or ""), "bag": [held[k] for k in me.get("bag", []) if k in held],
         "result_held": held.get((state.get("result") or {}).get("held") or ""),
+        "history": kaizo.history_rows(state, held),
+        "record_year": [sum(1 for h in state["history"] if h["won"]), sum(1 for h in state["history"] if not h["won"])],
     })
     return render(request, "cards/kaizo.html", ctx)
 

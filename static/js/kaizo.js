@@ -346,6 +346,7 @@
       var delay = line.event || !animated() ? 0 : Math.min(330, step() * 0.29);
       var show = function () {
         pendingShow = null;
+        if (!skipping) play(soundFor(line));
         if (line.me_max) showHp(line.me_hp, line.me_max, line.opp_pct);
         var item = line.event === "objet" && state.held_items[line.item];
         var p = el("p", { class: line.who === "me" ? "is-me" : "is-opp" }, [
@@ -402,9 +403,76 @@
     if (r.note) text += " " + r.note;
     $("kz-end-text").textContent = text;
     if (r.wins && state.bo) renderScore(r.wins);
+    play(r.won ? "win" : "loss");
     var loser = r.won ? $("kz-opp-crest") : $("kz-me-crest");
     if (loser) loser.classList.add("is-down");
     $("kz-end").scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+  }
+
+  // ----------------------------------------------------------------- Sons
+  // Des sons courts synthétisés (Web Audio, pas de fichier), coupables et
+  // retenus d'une visite à l'autre.
+  var sound = true;
+  try { sound = window.localStorage.getItem("kz-sound") !== "off"; } catch (e) { /* stockage indisponible */ }
+  var audio = null;
+  function ctx() {
+    if (!audio) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audio = new AC();
+    }
+    if (audio.state === "suspended") audio.resume();
+    return audio;
+  }
+  function tone(freq, start, dur, type, vol, to) {
+    var a = ctx(); if (!a) return;
+    var t = a.currentTime + start, o = a.createOscillator(), g = a.createGain();
+    o.type = type || "square";
+    o.frequency.setValueAtTime(freq, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || 0.08, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noise(start, dur, vol, from, to) {
+    var a = ctx(); if (!a) return;
+    var t = a.currentTime + start, len = Math.floor(a.sampleRate * dur);
+    var buf = a.createBuffer(1, len, a.sampleRate), data = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    var src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = buf; f.type = "bandpass"; f.frequency.setValueAtTime(from, t);
+    if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(a.destination);
+    src.start(t);
+  }
+  var SOUNDS = {
+    hit: function () { noise(0, 0.12, 0.25, 900); tone(150, 0, 0.14, "sine", 0.18, 55); },
+    crit: function () { SOUNDS.hit(); tone(1320, 0.04, 0.16, "triangle", 0.07); },
+    super: function () { SOUNDS.hit(); tone(660, 0.05, 0.08, "square", 0.05); tone(990, 0.13, 0.12, "square", 0.05); },
+    weak: function () { noise(0, 0.1, 0.12, 400); tone(110, 0, 0.12, "sine", 0.12, 70); },
+    miss: function () { noise(0, 0.28, 0.12, 300, 3000); },
+    status: function () { tone(520, 0, 0.09, "triangle", 0.06); tone(390, 0.09, 0.09, "triangle", 0.06); tone(520, 0.18, 0.12, "triangle", 0.06); },
+    heal: function () { tone(660, 0, 0.1, "sine", 0.07); tone(880, 0.08, 0.1, "sine", 0.07); tone(1100, 0.16, 0.16, "sine", 0.07); },
+    win: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, i * 0.11, i === 3 ? 0.4 : 0.12, "square", 0.06); }); },
+    loss: function () { [392, 330, 262].forEach(function (f, i) { tone(f, i * 0.16, i === 2 ? 0.45 : 0.16, "triangle", 0.08); }); },
+  };
+  function play(name) { if (sound && SOUNDS[name]) { try { SOUNDS[name](); } catch (e) { /* audio indisponible */ } } }
+  function soundFor(line) {
+    if (line.event === "objet") return line.heal ? "heal" : line.dmg ? "weak" : "status";
+    if (line.event) return line.dmg ? "weak" : "status";
+    if (!line.hit) return "miss";
+    if (line.inflict) return "status";
+    if (line.crit) return "crit";
+    return line.eff > 1 ? "super" : line.eff < 1 ? "weak" : "hit";
+  }
+  function renderSound() {
+    var b = $("kz-sound");
+    if (!b) return;
+    b.setAttribute("aria-pressed", String(sound));
+    b.textContent = sound ? "Son activé" : "Son coupé";
   }
 
   // ----------------------------------------------------------------- Confort
@@ -414,11 +482,19 @@
     });
   }
   document.addEventListener("click", function (e) {
+    if (e.target.closest("#kz-sound")) {
+      sound = !sound;
+      try { window.localStorage.setItem("kz-sound", sound ? "on" : "off"); } catch (err) { /* stockage indisponible */ }
+      renderSound();
+      if (sound) play("heal");
+      return;
+    }
     var b = e.target.closest("[data-kz-speed]");
     if (b) {
       speed = b.getAttribute("data-kz-speed");
       try { window.localStorage.setItem("kz-speed", speed); } catch (err) { /* stockage indisponible */ }
       renderSpeed();
+  renderSound();
       return;
     }
     if (flush && e.target.closest("#kz-arena, #kz-log")) skip();

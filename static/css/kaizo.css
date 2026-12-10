@@ -1,13 +1,28 @@
 /* Le mode Kaizo. */
 .kz-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-@media (max-width: 900px) { .kz-grid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .kz-grid { grid-template-columns: minmax(0, 1fr); } }
 .kz-start form { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
 .kz-start select, .kz-inline select { padding: 8px; background: var(--abyss); color: var(--text); border: 1px solid var(--steel); font: inherit; }
-.kz-hud { display: grid; grid-template-columns: repeat(5, auto); gap: 18px; margin-bottom: 16px; padding: 12px 16px;
-  background: var(--rift-2); border: 1px solid var(--steel); }
-.kz-hud div { display: flex; flex-direction: column; gap: 2px; }
+/* Le résumé de la partie : collé sous la barre du site, avec l'action
+   principale à droite, pour ne jamais avoir à la chercher. */
+.kz-hud { display: grid; grid-template-columns: repeat(5, auto) minmax(0, 1fr) auto; align-items: center; gap: 18px;
+  margin-bottom: 16px; padding: 10px 16px; background: rgb(17 26 46 / .94); backdrop-filter: blur(8px);
+  border: 1px solid var(--steel); position: sticky; top: 68px; z-index: 10; }
+.kz-hud div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kz-hud b { font: 700 1.1rem/1.1 var(--display); }
-@media (max-width: 700px) { .kz-hud { grid-template-columns: repeat(2, 1fr); } }
+.kz-hud-next { padding-left: 18px; border-left: 1px solid var(--steel); }
+.kz-hud-next b { color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kz-hud-action form { margin: 0; }
+@media (max-width: 1100px) { .kz-hud { grid-template-columns: repeat(3, auto) minmax(0, 1fr); } .kz-hud-next { border: 0; padding: 0; } }
+@media (max-width: 700px) {
+  .kz-hud { position: static; grid-template-columns: repeat(2, 1fr); }
+  /* Sur téléphone, l'action principale reste sous le pouce. */
+  .kz-hud-action { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: rgb(10 16 32 / .96); border-top: 1px solid var(--steel); }
+  .kz-hud-action:empty { display: none; }
+  .kz-hud-action .btn { width: 100%; }
+  .kz-grid { padding-bottom: 76px; }
+}
 /* Les types, à la façon des étiquettes de Pokémon : une pastille de la
    couleur du type, texte blanc en capitales avec une ombre. */
 :is(.kz-type, .kz-move, .kz-move-card, .kz-crest, .kz-tc-node)[data-type="Agressif"] { --kz: #e5484d; }
@@ -126,7 +141,6 @@
 .kz-log p.kz-manche { color: var(--gold); font-weight: 700; }
 .kz-log p.is-effect { font-style: italic; }
 .kz-movegrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 520px) { .kz-movegrid { grid-template-columns: 1fr; } }
 .kz-move, .kz-move-card { --kz: var(--steel); display: grid; gap: 6px; padding: 10px 14px 12px; text-align: left;
   color: var(--text); font: inherit; border-radius: 12px; border: 2px solid color-mix(in srgb, var(--kz), #000 30%);
   background: linear-gradient(160deg, color-mix(in srgb, var(--kz) 42%, var(--rift-2)), color-mix(in srgb, var(--kz) 14%, var(--abyss)));
@@ -225,3 +239,50 @@
   border-radius: 3px; opacity: .7; }
 @media (hover: none) { .kz-enter { display: none; } }
 .kz-log:empty::before { content: "Choisis une attaque pour lancer le tour."; color: var(--muted); }
+/* Téléphone : les attaques restent collées en bas, sous le pouce. */
+@media (max-width: 700px) {
+  .kz-movegrid, .kz-end { position: sticky; bottom: 0; z-index: 15; margin: 0 -12px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    background: rgb(10 16 32 / .96); border-top: 1px solid var(--steel); }
+  .kz-movegrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .kz-move { padding: 7px 9px; gap: 3px; border-radius: 10px; }
+  .kz-move-top b { font-size: .92rem; }
+  .kz-move .kz-type { min-width: 0; padding: 1px 6px; font-size: .6rem; }
+  .kz-move-stats { font-size: .74rem; gap: 4px; }
+  .kz-move .kz-cat svg { width: 16px; height: 16px; }
+  .kz-move .kz-key, .kz-move .kz-lock { display: none; }
+  .kz-eff, .kz-move .kz-effect { font-size: .66rem; }
+  .kz-comfort { margin-top: 0; }
+}
+/* Historique */
+.kz-history summary { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; cursor: pointer; list-style: none; }
+.kz-history summary::-webkit-details-marker { display: none; }
+.kz-history summary h2 { margin: 0; }
+.kz-history summary::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform .2s; }
+.kz-history details:not([open]) summary::after { transform: rotate(-90deg); }
+.kz-history summary:focus-visible { outline: 2px solid var(--hextech); outline-offset: 4px; }
+.kz-history h3 { margin: 16px 0 6px; font-size: 1rem; }
+.kz-history-table { width: 100%; border-collapse: collapse; }
+.kz-history-table th, .kz-history-table td { padding: 5px 8px; border-bottom: 1px solid var(--steel); text-align: left; font-weight: 400; }
+.kz-history-table thead th { color: var(--muted); font: 600 .78rem/1 var(--display); }
+.kz-history-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.kz-history-table tr.is-win td:nth-child(2) b { color: #52b788; }
+.kz-history-table tr.is-loss td:nth-child(2) b { color: #e5484d; }
+@media (prefers-reduced-motion: reduce) { .kz-history summary::after { transition: none; } }
+.kz-sound { padding: 4px 10px; font: 600 .82rem/1.2 var(--display); color: var(--muted); background: var(--abyss);
+  border: 1px solid var(--steel); cursor: pointer; }
+.kz-sound[aria-pressed="true"] { color: var(--text); border-color: var(--hextech); }
+.kz-sound:focus-visible { outline: 2px solid var(--hextech); outline-offset: 2px; }
+.kz-grid > * { min-width: 0; }
+.kz-scroll { overflow-x: auto; }
+.kz-scroll:focus-visible { outline: 2px solid var(--hextech); outline-offset: 2px; }
+.kz-scroll .kz-sheet { min-width: 640px; }
+/* Le résumé collé : l'étape peut passer à la ligne, « À suivre » garde sa place. */
+.kz-hud > div:nth-child(2) b { font-size: 1rem; }
+.kz-hud-next { min-width: 120px; }
+@media (max-width: 700px) {
+  .kz-hud { backdrop-filter: none; }
+  .kz-runbar .btn { padding: 6px 14px; font-size: .85rem; }
+  .kz-runbar { gap: 6px; }
+}
+.kz-inline { flex-wrap: wrap; }
+.kz-inline select { max-width: 100%; min-width: 0; }
