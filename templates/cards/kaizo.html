@@ -52,17 +52,17 @@
       {% if result %}
         <span class="muted small">Dernier match</span>
         <b>{% if result.kind == "match" %}{% if result.won %}Victoire{% else %}Défaite{% endif %} {{ result.wins.0 }}–{{ result.wins.1 }}{% else %}Fin d'étape{% endif %}</b>
-      {% elif mercato %}
+      {% elif in_mercato %}
         <span class="muted small">À suivre</span><b>Mercato</b>
       {% elif planned %}
         <span class="muted small">À suivre{% if round_label %} · {{ round_label }}{% endif %}</span>
         <b>{{ opp.short }} · Bo{{ planned.bo }}</b>
       {% endif %}
     </div>
-    {% if result or mercato or planned %}<div class="kz-hud-action">
+    {% if result or in_mercato or planned %}<div class="kz-hud-action">
       {% if result %}
         <form method="post" action="{% url 'cards:kaizo_continue' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Continuer <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
-      {% elif mercato %}
+      {% elif in_mercato %}
         <form method="post" action="{% url 'cards:kaizo_mercato' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Split suivant <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
       {% elif planned %}
         <form method="post" action="{% url 'cards:kaizo_match' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Jouer <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
@@ -78,6 +78,7 @@
         {% if result.points %}<li>+{{ result.points }} point{{ result.points|pluralize }}</li>{% endif %}
         <li>+{{ result.money }} $</li>
         {% if result.item %}<li class="kz-found"><img src="{{ item_icons|get:result.item.stat }}" alt="" width="24" height="24"> Objet : {{ result.item.name }} (+{{ result.item.pct }} % {{ result_item_label }})</li>{% endif %}
+        {% if result_potion %}<li class="kz-found"><img src="{{ result_potion.icon }}" alt="" width="24" height="24"> Soin trouvé : <b>{{ result_potion.name }}</b> <span class="muted small">{{ result_potion.text }}</span></li>{% endif %}
         {% if result_held %}<li class="kz-found"><img src="{{ result_held.icon }}" alt="" width="24" height="24"> Objet tenu trouvé : <b>{{ result_held.name }}</b> <span class="muted small">{{ result_held.text }}</span></li>{% endif %}
         {% for e in result.evolutions %}<li class="kz-evo">{{ e.from }} évolue en {{ e.to }} !</li>{% endfor %}
         {% if result.offer %}<li>Nouvelle attaque disponible : {{ result.offer.name }}</li>{% endif %}
@@ -104,7 +105,7 @@
   </section>
   {% endif %}
 
-  {% if mercato %}
+  {% if in_mercato and not result %}
   <section class="panel">
     <h2>Mercato</h2>
     <p class="muted">Un seul échange par split. Le prix dépend des stats du joueur. Le joueur remplacé repart en agent libre.</p>
@@ -119,6 +120,8 @@
           <button class="btn"{% if o.price > me.money or trade_used %} disabled{% endif %}>Recruter</button>
         </form>
       </li>
+      {% empty %}
+      <li class="muted">Aucun agent libre disponible ce split.</li>
       {% endfor %}
     </ul>
     <form method="post" action="{% url 'cards:kaizo_mercato' %}">{% csrf_token %}<button class="btn btn-gold">Passer au split suivant</button></form>
@@ -164,8 +167,12 @@
 
   <section class="panel">
     <h2>Ton équipe</h2>
-    <p><span class="kz-type" data-type="{{ me.type }}">{{ me.type }}</span>
-      <b>{{ talent.name }}</b> <span class="muted small">{{ talent.text }}</span></p>
+    <dl class="kz-traits">
+      <div><dt>Type</dt><dd><span class="kz-type" data-type="{{ me.type }}">{{ me.type }}</span></dd></div>
+      <div><dt>Talent</dt><dd><b>{{ talent.name }}</b> <span class="muted small">{{ talent.text }}</span></dd></div>
+      <div><dt>Identité de jeu</dt><dd><b>{{ identity.name }}</b> <span class="muted small">{{ identity.text }}</span></dd></div>
+      {% if patch %}<div><dt>{{ patch.name }}</dt><dd>{{ patch_text }} <span class="muted small">pour toutes les équipes</span></dd></div>{% endif %}
+    </dl>
     <div class="kz-scroll" tabindex="0" role="region" aria-label="Feuille d'équipe">
     <table class="kz-sheet">
       <thead><tr><th scope="col">Poste</th><th scope="col">Membre</th><th scope="col">Stat</th><th scope="col" class="num">Niv.</th>
@@ -190,9 +197,17 @@
     </table>
     </div>
     <h3>Attaques</h3>
+    {% if next_learn %}<p class="small muted">Prochaine attaque apprise au niveau {{ next_learn }}{% if offers_waiting %} · {{ offers_waiting }} autre{{ offers_waiting|pluralize }} en attente{% endif %}.</p>{% endif %}
     <ul class="kz-move-list">
       {% for m in me.moves %}<li>{% include "cards/_kaizo_move.html" with team_type=me.type %}</li>{% endfor %}
     </ul>
+    <h3>Soins</h3>
+    {% if potions %}
+      <ul class="kz-potions">{% for p in potions %}<li title="{{ p.text }}"><img src="{{ p.icon }}" alt="" width="28" height="28"><b>{{ p.name }}</b> <span class="muted small">×{{ p.count }} · {{ p.text }}</span></li>{% endfor %}</ul>
+      <p class="small muted">Une potion par manche, à la place d'une attaque.</p>
+    {% else %}
+      <p class="muted small">Aucune potion. On en trouve parfois après un match.</p>
+    {% endif %}
     <h3>Objet tenu</h3>
     {% if held %}
       <p class="kz-held" title="{{ held.text }}"><img src="{{ held.icon }}" alt="" width="28" height="28"><b>{{ held.name }}</b> <span class="muted small">{{ held.text }}</span></p>
@@ -282,21 +297,22 @@
   <section class="panel kz-help">
     <h3>Règles en bref</h3>
     <ul>
-      <li>PV : coach · Attaque : Bot · Attaque spéciale : Mid · Défense : Top · Défense spéciale : Support · Vitesse : Jungle.</li>
-      <li>Les stats de chaque joueur partent de ses vrais résultats, avec ±20 % de hasard à chaque partie.</li>
-      <li>Ton équipe démarre avec deux attaques de son type et deux d'autres types.</li>
+      <li>PV : Coach · Attaque : Bot · Défense : Top · Attaque spéciale : Mid · Défense spéciale : Support · Vitesse : Jungle.</li>
+      <li>Les stats de chaque joueur partent de ses vrais résultats, avec ±20 % de hasard à chaque partie, et ne dépassent jamais 255.</li>
+      <li>Attaques de départ entièrement au hasard ; de nouvelles arrivent tous les 2 à 5 niveaux. Certaines ne font pas de dégâts mais montent tes stats ou baissent celles de l'adversaire.</li>
+      <li>Un objet à la fin de chaque match, gagné ou perdu : potion, équipement ou objet tenu.</li>
       <li>Certaines attaques ont un effet secondaire (Poison, Brûlure, Paralysie, Sommeil, Gel, Confusion), en échange de dégâts et de précision en moins. Un seul statut à la fois ; tout s'efface à la manche suivante.</li>
       <li>Ton carnet : un + ou un − sur chaque joueur adverse et une note par équipe, gardés toute l'année pour préparer les revanches.</li>
       <li>Objets tenus : un seul à la fois pour toute l'équipe, trouvés au hasard après un match. Certains sont bons, beaucoup ne servent que dans certaines situations, et quelques-uns sont piégés. Les grandes équipes en tiennent un aux internationaux et en finale, caché jusqu'à ce qu'il agisse.</li>
       <li>Évolution : un joueur d'une équipe sans international évolue une fois, un joueur de ligue mineure deux fois, en un joueur d'une grande équipe du même poste, après un nombre de victoires tiré au sort et affiché dans ta feuille d'équipe.</li>
-      <li>Types en cycle : Agressif bat Macro, Macro bat Mental, Mental bat Mécanique, Mécanique bat Défensif, Défensif bat Agressif (×2 ; ×0,5 dans l'autre sens).</li>
       <li>Même type que ton équipe : ×1,5. Coup critique : ×1,5.</li>
       <li>Tous les matchs se jouent en Bo5 : la première équipe à 3 manches gagne. Chaque manche repart des PV pleins.</li>
       <li>Saison régulière : 14 matchs, chaque équipe une fois puis quelques revanches. Playoffs en double élimination : une défaite dans le haut de tableau t'envoie dans le bas, une défaite dans le bas t'élimine.</li>
       <li>Points : 1 par match gagné en saison régulière, 2 en playoffs, 3 aux internationaux.</li>
     </ul>
+    <p><a class="btn" href="{% url 'cards:kaizo_wiki' %}">Ouvrir le wiki Kaizo</a></p>
   </section>
 </aside>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=41" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script>{% endblock %}

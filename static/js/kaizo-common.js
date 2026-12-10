@@ -22,4 +22,22 @@
     var form = document.querySelector("form[data-kz-primary]");
     if (form) { e.preventDefault(); form.submit(); }
   });
+  // Le wiki : filtrer les lignes et masquer les sections vides.
+  var q = document.querySelector("[data-kz-filter]");
+  if (q) {
+    var norm = function (t) { return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); };
+    q.addEventListener("input", function () {
+      var needle = norm(q.value.trim()), shown = 0;
+      document.querySelectorAll(".kz-wiki-section").forEach(function (sec) {
+        var any = false;
+        sec.querySelectorAll("[data-kz-row]").forEach(function (row) {
+          var ok = !needle || norm(row.textContent).indexOf(needle) !== -1;
+          row.hidden = !ok;
+          if (ok) { any = true; shown += 1; }
+        });
+        sec.hidden = !!needle && !any;
+      });
+      document.getElementById("kz-wiki-count").textContent = needle ? shown + " résultat" + (shown > 1 ? "s" : "") : "";
+    });
+  }
 })();

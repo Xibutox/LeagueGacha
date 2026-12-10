@@ -54,9 +54,11 @@ PER_LEAGUE = {"First Stand": 1, "MSI": 2, "Worlds": 3}
 REGULAR_MATCHES = 14
 POINTS = {"regular": 1, "playoffs": 2, "intl": 3}
 MONEY_BASE = {"regular": 300, "playoffs": 500, "intl": 800}
-ITEM_CHANCE = {True: 0.40, False: 0.15}
-#: Les objets tenus d'équipe (kaizo_rules.HELD) trouvés après un match.
-HELD_CHANCE = {True: 0.30, False: 0.15}
+#: Le butin : un objet à la fin de chaque match, gagné ou perdu. Une potion,
+#: un objet d'équipement ou un objet tenu (s'il en reste à trouver).
+LOOT_WEIGHTS = {"potion": 40, "item": 40, "held": 20}
+#: La version de l'état d'une partie (migrate() met à jour les anciennes).
+STATE_VERSION = 2
 #: Le format des matchs : saison régulière et groupes des internationaux
 #: (les playoffs et la phase finale sont en Bo5). Tout en Bo5 : ~8 tours par
 #: match au lieu de ~5,6 en Bo3, sans changer l'équilibre (simulateur).
@@ -73,8 +75,6 @@ PRICE_FACTOR = 50
 MERCATO_OFFERS = 4
 #: Évolutions : (nombre, seuil de victoires min, max) selon l'origine du joueur.
 EVOLUTIONS = {"top": (0, 0, 0), "no_intl": (1, 12, 22), "minor": (2, 4, 9)}
-#: Une nouvelle attaque est proposée à chaque palier de niveau d'équipe.
-ATTACK_EVERY_LEVELS = 6
 WIN_PROB_SCALE = 4.0
 
 
@@ -216,9 +216,11 @@ def generate_world(pool: dict, rng: random.Random) -> dict:
             roster[role] = by_role[role].pop() if by_role[role] else None
         roster["Coach"] = coaches.pop() if coaches else None
         typ = rng.choice(R.TYPES)
+        moves = R.roll_moveset(rng)
         world[str(t["id"])] = {
             "id": t["id"], "name": t["name"], "short": t["short"], "league": t["league"], "tier": t["tier"],
-            "type": typ, "talent": rng.choice(list(R.TALENTS)), "moves": R.roll_moveset(rng, typ), "roster": roster,
+            "type": typ, "talent": rng.choice(list(R.TALENTS)), "identity": rng.choice(list(R.IDENTITIES)),
+            "moves": moves, "learnset": R.roll_learnset(rng, START_LEVEL, moves), "roster": roster,
         }
     free = {r: ids for r, ids in by_role.items()}
     free["Coach"] = coaches
@@ -257,11 +259,42 @@ def make_state(pool: dict, team_id: int, seed: str, year: int) -> dict:
                                        "coaches": pool["coaches"]},
         "world": world, "team": str(team_id), "league": mine["league"],
         "me": {"members": members, "xp": R.xp_for(START_LEVEL), "money": 500, "items": [],
-               "moves": mine["moves"], "type": mine["type"], "talent": mine["talent"], "offer": None,
-               "trades": []},
+               "moves": [dict(m) for m in mine["moves"]], "type": mine["type"], "talent": mine["talent"],
+               "identity": mine["identity"], "learnset": mine["learnset"], "learned": 0, "offer": None,
+               "offers": [], "potions": {"potion": 2}, "trades": []},
+        "version": STATE_VERSION, "patch": None,
         "stage": 0, "plan": [], "pos": 0, "standings": None, "bracket": None, "match": None, "result": None,
         "history": [], "placements": {}, "score": 0, "done": False,
     }
+
+
+def migrate(state: dict) -> bool:
+    """Met une partie commencée avant les nouveautés à jour : identité de jeu,
+    attaques à apprendre, potions, talents retirés. Renvoie True si l'état a
+    changé (à enregistrer)."""
+    if state.get("version", 1) >= STATE_VERSION:
+        return False
+    rng = random.Random(f"migrate:{state.get('year')}:{state.get('team')}")
+    teams = state["world"]["teams"]
+    for team in teams.values():
+        team.setdefault("identity", rng.choice(list(R.IDENTITIES)))
+        team.setdefault("learnset", R.roll_learnset(rng, START_LEVEL, team["moves"]))
+        if team.get("talent") not in R.TALENTS:
+            team["talent"] = rng.choice(list(R.TALENTS))
+    me = state["me"]
+    mine = teams[state["team"]]
+    me.setdefault("identity", mine["identity"])
+    if me.get("talent") not in R.TALENTS:
+        me["talent"] = mine["talent"]
+    if "learnset" not in me:
+        level = team_level_of(state)
+        me["learnset"] = R.roll_learnset(rng, int(level), me["moves"])
+        me["learned"] = 0
+    me.setdefault("offers", [])
+    me.setdefault("potions", {"potion": 2})
+    state.setdefault("patch", None)
+    state["version"] = STATE_VERSION
+    return True
 
 
 def new_run(user, team_id: int, seed: str | None = None) -> KaizoRun:
@@ -284,7 +317,10 @@ def new_run(user, team_id: int, seed: str | None = None) -> KaizoRun:
 
 
 def active_run(user) -> KaizoRun | None:
-    return KaizoRun.objects.filter(user=user, status=KaizoRun.Status.ACTIVE).first()
+    run = KaizoRun.objects.filter(user=user, status=KaizoRun.Status.ACTIVE).first()
+    if run and migrate(run.state):
+        run.save(update_fields=["state"])
+    return run
 
 
 def rng_for(run: KaizoRun) -> random.Random:
@@ -307,7 +343,25 @@ def my_side(state: dict, events: dict | None = None) -> dict:
         if m.get("item"):
             items[role] = m["item"]
     return {"members": members, "items": items, "events": events or {}, "talent": me["talent"],
-            "type": me["type"], "moves": me["moves"], "held": me.get("held") or ""}
+            "type": me["type"], "moves": me["moves"], "held": me.get("held") or "",
+            "identity": me.get("identity") or "", "patch": state.get("patch")}
+
+
+def moves_at(team: dict, level: float) -> list[dict]:
+    """Les 4 attaques d'une équipe adverse à ce niveau : parmi celles de
+    départ et celles déjà apprises, les meilleures attaques qui font des
+    dégâts et le boost appris le plus récemment."""
+    known = list(team["moves"]) + [x["move"] for x in team.get("learnset", []) if x["level"] <= level]
+    damaging = [m for m in known if m.get("cat") != "statut"]
+    boosts = [m for m in known if m.get("cat") == "statut"]
+
+    def value(m):
+        return m["power"] * m["acc"] / 100 * (R.STAB if m["type"] == team["type"] else 1)
+
+    damaging.sort(key=value, reverse=True)
+    picked = damaging[:3] + boosts[-1:]
+    picked += [m for m in damaging[3:] + boosts[:-1] if m not in picked][:4 - len(picked)]
+    return picked[:4]
 
 
 def stage_progress(state: dict) -> tuple[int, int]:
@@ -353,7 +407,8 @@ def opp_side(state: dict, team_key: str, level: float, rng: random.Random, items
         role = R.ROLE_OF[item["stat"]]
         item_map.setdefault(role, item)
     return {"members": members, "items": item_map, "events": events or {}, "talent": team["talent"],
-            "type": team["type"], "moves": team["moves"], "held": held}
+            "type": team["type"], "moves": moves_at(team, level), "held": held,
+            "identity": team.get("identity") or "", "patch": state.get("patch")}
 
 
 def quick_side(state: dict, team_key: str, level: float) -> dict:
@@ -361,7 +416,7 @@ def quick_side(state: dict, team_key: str, level: float) -> dict:
     team = state["world"]["teams"][team_key]
     members = {r: {"base": member_info(state, team["roster"].get(r))["base"], "level": level} for r in R.MEMBERS}
     return {"members": members, "items": {}, "events": {}, "talent": team["talent"], "type": team["type"],
-            "moves": team["moves"]}
+            "moves": moves_at(team, level), "identity": team.get("identity") or "", "patch": state.get("patch")}
 
 
 def win_prob(state: dict, a: str, b: str, level: float, phase: str) -> float:
@@ -396,6 +451,8 @@ def enter_stage(run: KaizoRun) -> None:
         # L'intersaison et les entraînements : on n'arrive jamais trop loin derrière.
         state["me"]["xp"] = max(state["me"]["xp"], R.xp_for(low))
     if kind == "regular":
+        # Un nouveau patch à chaque split, le même pour toutes les équipes.
+        state["patch"] = R.roll_patch(rng, state.get("year") or 2026, value)
         others = [k for k in league_teams(state) if k != state["team"]]
         rng.shuffle(others)
         first = others[:REGULAR_MATCHES]
@@ -635,19 +692,31 @@ def start_match(run: KaizoRun) -> dict:
     return state["match"]
 
 
-def play(run: KaizoRun, move: int) -> dict:
-    """Un tour de combat avec l'attaque n° move."""
+def play(run: KaizoRun, move: int, potion: str | None = None) -> dict:
+    """Un tour de combat : l'attaque n° move, ou une potion à la place."""
     state = run.state
     match = state.get("match")
     if not match:
         raise GameError("Aucun combat en cours.")
-    if not 0 <= move < len(state["me"]["moves"]):
+    manche = match["manche"]
+    potions = state["me"].setdefault("potions", {})
+    if potion:
+        if potion not in R.POTIONS or potions.get(potion, 0) <= 0:
+            raise GameError("Tu n'as pas cette potion.")
+        if (manche.get("potion_used") or [False, False])[0]:
+            raise GameError("Une seule potion par manche.")
+        if manche["hp"][0] >= manche["max"][0]:
+            raise GameError("Tes PV sont déjà au maximum.")
+        potions[potion] -= 1
+        if not potions[potion]:
+            del potions[potion]
+        move = 0
+    elif not 0 <= move < len(state["me"]["moves"]):
         raise GameError("Attaque inconnue.")
     rng = rng_for(run)
     me = my_side(state, match["me_events"])
     opp = match["opp_side"]
-    manche = match["manche"]
-    log = R.play_turn(rng, manche, me, opp, move, match["phase"])
+    log = R.play_turn(rng, manche, me, opp, move, match["phase"], potion=potion)
     if any(line.get("event") == "objet" and line["who"] == "opp" for line in log):
         match["opp_held_seen"] = True
     match["log_max"] = list(manche["max"])
@@ -680,46 +749,87 @@ def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
     gained = []
     points = POINTS[phase] if won else 0
     state["score"] += points
-    money = round(MONEY_BASE[phase] * (1.4 if won else 0.6) * rng.uniform(0.3, 1.8))
+    held_now = me.get("held") or ""
+    money = round(MONEY_BASE[phase] * (1.4 if won else 0.6) * rng.uniform(0.3, 1.8)
+                  * R.MONEY_HELD.get(held_now, 1.0))
     me["money"] += money
-    item = None
-    if rng.random() < ITEM_CHANCE[won]:
-        item = R.roll_item(rng, 1 + state["stage"] / len(YEAR))
-        me["items"].append(item)
-    # Un objet tenu d'équipe, parfois : on n'en trouve pas deux fois le même.
-    found = None
-    bag = me.setdefault("bag", [])
-    if rng.random() < HELD_CHANCE[won]:
-        left = [k for k in R.HELD if k not in bag]
-        if left:
-            found = rng.choice(left)
-            bag.append(found)
+    item, found, potion = loot(state, rng)
     # Expérience : de quoi suivre la courbe des adversaires en gagnant.
     now = opponent_level(state)
     step = max(0.5, level_step(state))
     before_level = team_level_of(state)
-    me["xp"] += (R.xp_for(now + step) - R.xp_for(now)) * (1.4 if won else 0.9) * rng.uniform(0.85, 1.15)
+    me["xp"] += ((R.xp_for(now + step) - R.xp_for(now)) * (1.4 if won else 0.9) * rng.uniform(0.85, 1.15)
+                 * R.XP_HELD.get(held_now, 1.0))
     if won:
         for role, m in me["members"].items():
             m["wins"] += 1
             evolved = maybe_evolve(state, role, rng)
             if evolved:
                 gained.append(evolved)
-    # Une nouvelle attaque à chaque palier de niveau.
+    # Les attaques apprises aux niveaux atteints (tirées au début de la partie).
     level = team_level_of(state)
-    offer = None
-    if level // ATTACK_EVERY_LEVELS > before_level // ATTACK_EVERY_LEVELS and not me.get("offer"):
-        offer = R.roll_attack(rng, {m["name"] for m in me["moves"]}, me["type"])
-        me["offer"] = offer
+    offer = learn_moves(state, level)
     opp = state["world"]["teams"][match["opp"]]
     state["history"].append({"stage": state["stage"], "opp": match["opp"], "won": won, "wins": match["wins"],
                              "phase": phase, "points": points, "round": match.get("round") or "",
-                             "item": item["name"] if item else "", "held": found or ""})
+                             "item": item["name"] if item else "", "held": found or "",
+                             "potion": potion or ""})
     state["result"] = {"kind": "match", "won": won, "wins": match["wins"], "opp": opp["name"], "points": points,
-                       "money": money, "item": item, "held": found, "evolutions": gained, "offer": offer,
-                       "level": level, "level_before": before_level}
+                       "money": money, "item": item, "held": found, "potion": potion, "evolutions": gained,
+                       "offer": offer, "level": level, "level_before": before_level}
     state["match"] = None
     advance_after_match(state, won, rng)
+
+
+def loot(state: dict, rng: random.Random) -> tuple[dict | None, str | None, str | None]:
+    """Le butin d'un match, gagné ou perdu : un seul objet. (objet
+    d'équipement, objet tenu, potion) — deux des trois sont None."""
+    me = state["me"]
+    bag = me.setdefault("bag", [])
+    potions = me.setdefault("potions", {})
+    weights = dict(LOOT_WEIGHTS)
+    if len(bag) >= len(R.HELD):
+        weights["held"] = 0
+    if sum(potions.values()) >= R.POTION_BAG_MAX:
+        weights["potion"] = 0
+    kind = rng.choices(list(weights), weights=list(weights.values()))[0]
+    progress = state["stage"] / len(YEAR)
+    if kind == "held":
+        found = rng.choice([k for k in R.HELD if k not in bag])
+        bag.append(found)
+        return None, found, None
+    if kind == "potion":
+        potion = R.potion_for_progress(rng, progress)
+        potions[potion] = potions.get(potion, 0) + 1
+        return None, None, potion
+    item = R.roll_item(rng, 1 + progress)
+    me["items"].append(item)
+    return item, None, None
+
+
+def learn_moves(state: dict, level: float) -> dict | None:
+    """Les attaques des niveaux atteints rejoignent la file des propositions ;
+    la première est proposée tout de suite. Renvoie la nouvelle proposée."""
+    me = state["me"]
+    learnset = me.get("learnset") or []
+    first_new = None
+    while me.get("learned", 0) < len(learnset) and learnset[me["learned"]]["level"] <= level:
+        move = learnset[me["learned"]]["move"]
+        me["learned"] = me.get("learned", 0) + 1
+        if any(m["name"] == move["name"] for m in me["moves"]):
+            continue
+        me.setdefault("offers", []).append(move)
+        first_new = first_new or move
+    if not me.get("offer") and me.get("offers"):
+        me["offer"] = me["offers"].pop(0)
+    return first_new
+
+
+def next_learn_level(state: dict) -> int | None:
+    me = state["me"]
+    learnset = me.get("learnset") or []
+    i = me.get("learned", 0)
+    return learnset[i]["level"] if i < len(learnset) else None
 
 
 def team_level_of(state: dict) -> float:
@@ -933,6 +1043,12 @@ def held_catalog() -> dict:
     return {key: {**item, "id": key, "icon": icons[item["lol"]]} for key, item in R.HELD.items()}
 
 
+def potion_catalog() -> dict:
+    """Les potions, avec l'icône de leur objet de LoL."""
+    icons = lol_icon_urls(p["lol"] for p in R.POTIONS.values())
+    return {key: {**p, "id": key, "icon": icons[p["lol"]]} for key, p in R.POTIONS.items()}
+
+
 def item_icons() -> dict:
     """{stat: URL} : l'icône des objets d'équipement, selon leur stat."""
     icons = lol_icon_urls(R.ITEM_ICON.values())
@@ -958,7 +1074,9 @@ def answer_offer(run: KaizoRun, replace: int | None) -> None:
         if not 0 <= replace < len(me["moves"]):
             raise GameError("Attaque inconnue.")
         me["moves"][replace] = offer
-    me["offer"] = None
+    # La suivante de la file, s'il y en a une.
+    offers = me.setdefault("offers", [])
+    me["offer"] = offers.pop(0) if offers else None
 
 
 # --------------------------------------------------------------------- Fiche
@@ -968,7 +1086,7 @@ def potential_range(base: float, growth: float, noise: float, role: str) -> list
     stat = R.STAT_OF[role]
     final_level = R.level_from_xp(R.xp_for(LEVELS[("intl", "Worlds")][1]) * growth)
     value = R.stat_value(stat, base, final_level) * noise
-    return [max(1, int(value * 0.85)), int(value * 1.15) + 1]
+    return [max(1, int(R.cap_stat(value * 0.85))), int(R.cap_stat(value * 1.15)) + 1]
 
 
 def team_sheet(state: dict) -> list[dict]:
@@ -981,7 +1099,8 @@ def team_sheet(state: dict) -> list[dict]:
         stat = R.STAT_OF[role]
         value = R.stat_value(stat, info["base"], level)
         if m.get("item") and m["item"]["stat"] == stat:
-            value = int(value * (1 + m["item"]["pct"] / 100))
+            value = value * (1 + m["item"]["pct"] / 100)
+        value = int(R.cap_stat(value))
         out.append({"role": role, "stat": stat, "stat_label": R.STAT_LABELS[stat], "ign": info["ign"],
                     "team": info.get("team", ""), "photo": info.get("photo", ""), "level": level,
                     "value": value, "growth": m["growth"], "item": m.get("item"),

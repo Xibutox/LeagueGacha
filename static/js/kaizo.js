@@ -41,6 +41,17 @@
     if (side.logo) node.appendChild(el("img", { src: side.logo, alt: "" }));
     else node.appendChild(el("span", { text: side.short || side.name }));
   }
+  function stageBadges(node, stages) {
+    if (!node) return;
+    node.textContent = "";
+    Object.keys(stages || {}).forEach(function (s) {
+      var n = stages[s];
+      if (!n) return;
+      node.appendChild(el("span", { class: "kz-stage " + (n > 0 ? "is-up" : "is-down"),
+        title: (n > 0 ? "Hausse" : "Baisse") + " de " + (state.stat_short[s] || s) + " jusqu'à la fin de la manche",
+        text: (state.stat_short[s] || s) + " " + (n > 0 ? "+" : "−") + Math.abs(n) }));
+    });
+  }
   function statusBadges(node, list) {
     node.textContent = "";
     (list || []).forEach(function (s) {
@@ -64,6 +75,12 @@
     typeBadge($("kz-me-ptype"), me.type);
     $("kz-me-talent").textContent = me.talent;
     $("kz-me-talent-help").textContent = me.talent_help || "";
+    if ($("kz-me-identity")) {
+      $("kz-me-identity").textContent = me.identity && me.identity.key ? me.identity.name + " : " + me.identity.text : "";
+    }
+    if ($("kz-patch")) {
+      $("kz-patch").textContent = state.patch ? state.patch.name + " : " + state.patch_text + " (toutes les équipes)" : "";
+    }
     var body = $("kz-me-sheet");
     body.textContent = "";
     me.sheet.forEach(function (r) {
@@ -137,6 +154,8 @@
     // Les événements du jour sont dans les fiches latérales.
     statusBadges($("kz-me-status"), state.me.status);
     statusBadges($("kz-opp-status"), state.opp.status);
+    stageBadges($("kz-me-stages"), state.me.stages);
+    stageBadges($("kz-opp-stages"), state.opp.stages);
     crest($("kz-me-crest"), state.me);
     crest($("kz-opp-crest"), state.opp);
     renderScore(state.wins);
@@ -158,6 +177,12 @@
   }
   // Les icônes de catégorie, comme dans Pokémon : l'éclat pour le physique, les ondes pour le spécial.
   function catIcon(cat) {
+    if (cat === "statut") {
+      return el("span", { class: "kz-cat", title: "Statut" }, [svg("svg", { viewBox: "0 0 20 20", width: "20", height: "20", "aria-hidden": "true" }, [
+        svg("rect", { width: "20", height: "20", rx: "4", fill: "#7d8597" }),
+        svg("path", { d: "M5 13l5-6 5 6", fill: "none", stroke: "#fff", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round" }),
+      ]), el("span", { class: "sr-only", text: "Statut" })]);
+    }
     var physical = cat === "physique";
     var icon = svg("svg", { viewBox: "0 0 20 20", width: "20", height: "20", "aria-hidden": "true" }, physical ? [
       svg("rect", { width: "20", height: "20", rx: "4", fill: "#c92a2a" }),
@@ -193,17 +218,42 @@
                              title: locked ? "Bloqué par " + heldName : "" }, [
         el("span", { class: "kz-move-top" }, [el("kbd", { class: "kz-key", "aria-hidden": "true", text: String(i + 1) }),
           el("b", { text: m.name }), el("span", { class: "kz-type", "data-type": m.type, text: m.type })]),
-        el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
-          el("span", { text: "Puissance " + m.power }),
-          stab ? el("span", { class: "kz-stab", title: "Même type que l'équipe : dégâts ×1,5", text: "×1.5" }) : null,
-          el("span", { text: "· Précision " + m.acc + " %" })]),
-        effBadge(m.type),
+        m.cat === "statut"
+          ? el("span", { class: "kz-move-stats" }, [catIcon(m.cat), el("span", { class: "kz-boost-text", text: m.boost_text }),
+              m.boost && m.boost.target !== "self" ? el("span", { text: "· Précision " + m.acc + " %" }) : null])
+          : el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
+              el("span", { text: "Puissance " + m.power }),
+              stab ? el("span", { class: "kz-stab", title: "Même type que l'équipe : dégâts ×1,5", text: "×1.5" }) : null,
+              el("span", { text: "· Précision " + m.acc + " %" })]),
+        m.cat === "statut" ? null : effBadge(m.type),
         fx ? el("span", { class: "kz-effect", "data-effect": m.effect, title: fx.help, text: fx.name + " " + m.chance + " %" }) : null,
         locked ? el("span", { class: "kz-lock", text: "Bloqué par " + heldName }) : null,
       ]);
       if (locked) b.disabled = true;
       b.addEventListener("click", function () { attack(i); });
       box.appendChild(b);
+    });
+    renderBag();
+  }
+  // Le sac : une potion par manche, à la place d'une attaque.
+  function renderBag() {
+    var bag = $("kz-bag");
+    if (!bag) return;
+    bag.textContent = "";
+    var potions = (state.me && state.me.potions) || {};
+    var keys = Object.keys(potions).filter(function (k) { return potions[k] > 0 && state.potion_items[k]; });
+    bag.hidden = !keys.length;
+    if (!keys.length) return;
+    var full = state.me.hp >= state.me.max;
+    var why = state.me.potion_used ? "Déjà une potion cette manche." : full ? "Tes PV sont au maximum." : "";
+    bag.appendChild(el("span", { class: "small muted", text: "Sac" }));
+    keys.forEach(function (k) {
+      var p = state.potion_items[k];
+      var b = el("button", { type: "button", class: "kz-potion-btn", title: why || p.text, "data-potion": k }, [
+        el("img", { src: p.icon, alt: "", width: "24", height: "24" }), el("span", { text: p.name + " ×" + potions[k] })]);
+      b.disabled = !!why;
+      b.addEventListener("click", function () { drink(k); });
+      bag.appendChild(b);
     });
   }
 
@@ -275,8 +325,18 @@
       case "poison": return who + " souffre du poison : " + line.dmg + " dégâts.";
       case "brulure": return who + " souffre de sa brûlure : " + line.dmg + " dégâts.";
       case "objet": return who + " " + line.text;
+      case "soin": return who + " " + line.text;
     }
     if (!line.hit) return who + " tente " + line.move + "… raté !";
+    if (line.status_move) {
+      var changes = Object.keys(line.boost || {});
+      if (!changes.length) return who + " utilise " + line.move + "… mais ça n'a plus d'effet.";
+      var whose = line.boost_target === line.who ? "" : " de " + target;
+      return who + " utilise " + line.move + " : " + changes.map(function (s) {
+        var n = line.boost[s];
+        return (state.stat_short[s] || s) + whose + " " + (n > 0 ? "+" : "−") + Math.abs(n);
+      }).join(", ") + ".";
+    }
     var extra = [];
     if (line.crit) extra.push("coup critique");
     if (line.eff > 1) extra.push("super efficace");
@@ -341,14 +401,15 @@
     function next() {
       if (i >= lines.length) { skipping = false; flush = null; done(); return; }
       var line = lines[i];
-      if (line.event) pulse(line); else charge(line);
+      if (line.event || (line.status_move && line.boost_target === line.who)) pulse(line); else charge(line);
       // Les PV bougent quand le coup arrive.
       var delay = line.event || !animated() ? 0 : Math.min(330, step() * 0.29);
       var show = function () {
         pendingShow = null;
         if (!skipping) play(soundFor(line));
         if (line.me_max) showHp(line.me_hp, line.me_max, line.opp_pct);
-        var item = line.event === "objet" && state.held_items[line.item];
+        var item = (line.event === "objet" && state.held_items[line.item]) ||
+          (line.event === "soin" && state.potion_items && state.potion_items[line.item]);
         var p = el("p", { class: line.who === "me" ? "is-me" : "is-opp" }, [
           item ? el("img", { src: item.icon, alt: "", width: "18", height: "18", class: "kz-log-icon" }) : null, describe(line)]);
         if (line.event || line.inflict) p.className += " is-effect";
@@ -364,12 +425,18 @@
   function setBusy(v) {
     busy = v;
     Array.prototype.forEach.call(document.querySelectorAll(".kz-move"), function (b) { b.disabled = v || b.classList.contains("is-locked"); });
+    Array.prototype.forEach.call(document.querySelectorAll(".kz-potion-btn"), function (b) {
+      b.disabled = v || !!(state.me && (state.me.potion_used || state.me.hp >= state.me.max));
+    });
   }
-  function attack(i) {
+  function drink(potion) { attack(0, potion); }
+  function attack(i, potion) {
     if (busy) return;
     setBusy(true);
+    var fields = { move: String(i) };
+    if (potion) fields.potion = potion;
     fetch(root.getAttribute("data-attack-url"), {
-      method: "POST", body: new URLSearchParams({ move: String(i) }), credentials: "same-origin",
+      method: "POST", body: new URLSearchParams(fields), credentials: "same-origin",
       headers: { "X-CSRFToken": csrf, "Accept": "application/json" },
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, data: j }; }); })
       .then(function (res) {
@@ -461,7 +528,8 @@
   };
   function play(name) { if (sound && SOUNDS[name]) { try { SOUNDS[name](); } catch (e) { /* audio indisponible */ } } }
   function soundFor(line) {
-    if (line.event === "objet") return line.heal ? "heal" : line.dmg ? "weak" : "status";
+    if (line.event === "objet" || line.event === "soin") return line.heal ? "heal" : line.dmg ? "weak" : "status";
+    if (line.status_move) return line.hit ? "status" : "miss";
     if (line.event) return line.dmg ? "weak" : "status";
     if (!line.hit) return "miss";
     if (line.inflict) return "status";

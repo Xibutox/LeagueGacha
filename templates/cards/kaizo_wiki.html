@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Wiki — Kaizo — LeagueGacha{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Wiki Kaizo</h1>
+    <p class="muted">Tout ce qui ne change pas d'une partie à l'autre. Ce qui est tiré au sort (stats, attaques de ton équipe, puissance et précision) n'y figure pas.</p>
+  </div>
+  <a class="btn" href="{% url 'cards:kaizo' %}">Retour au Kaizo</a>
+</div>
+
+<div class="kz-wiki-search">
+  <label for="kz-wiki-q">Rechercher</label>
+  <input id="kz-wiki-q" type="search" placeholder="Ex. : Restes, Brûlure, Agressif, Vitesse…" data-kz-filter autocomplete="off">
+  <p class="small muted" id="kz-wiki-count" aria-live="polite"></p>
+</div>
+
+<nav class="kz-wiki-toc" aria-label="Sommaire du wiki">
+  <a href="#stats">Stats</a> <a href="#types">Types</a> <a href="#talents">Talents</a> <a href="#identites">Identités de jeu</a>
+  <a href="#statuts">Statuts</a> <a href="#attaques">Attaques</a> <a href="#boosts">Boosts</a> <a href="#tenus">Objets tenus</a>
+  <a href="#equipement">Équipement</a> <a href="#soins">Soins</a> <a href="#patchs">Patchs et événements</a>
+</nav>
+
+<section class="panel kz-wiki-section" id="stats">
+  <h2>Stats et postes</h2>
+  <p>Chaque poste donne une stat, dans l'ordre de Pokémon. Une stat ne dépasse jamais {{ stat_cap }} : au-delà de {{ stat_soft }}, la progression ralentit (objets, événements, talent et identité compris).</p>
+  <table class="kz-wiki-table"><thead><tr><th scope="col">Poste</th><th scope="col">Stat</th></tr></thead><tbody>
+  {% for r in stat_rows %}<tr data-kz-row><td><span class="kz-role"><img src="{{ r.icon }}" alt="" width="16" height="16">{{ r.role }}</span></td><td>{{ r.stat }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+
+<section class="panel kz-wiki-section" id="types">
+  <h2>Types</h2>
+  <p>Chaque type bat le suivant (dégâts ×2) et subit ×0,5 contre le précédent. Une attaque du type de son équipe fait ×1,5 (STAB).</p>
+  <table class="kz-wiki-table"><thead><tr><th scope="col">Type</th><th scope="col">Super efficace contre</th><th scope="col">Peu efficace contre</th></tr></thead><tbody>
+  {% for r in type_rows %}<tr data-kz-row><td><span class="kz-type" data-type="{{ r.type }}">{{ r.type }}</span></td><td><span class="kz-type" data-type="{{ r.beats }}">{{ r.beats }}</span></td><td><span class="kz-type" data-type="{{ r.weak }}">{{ r.weak }}</span></td></tr>{% endfor %}
+  </tbody></table>
+</section>
+
+<section class="panel kz-wiki-section" id="talents">
+  <h2>Talents</h2>
+  <p>Un talent par équipe, tiré au début de la partie. Il joue selon la situation.</p>
+  <dl class="kz-wiki-list">{% for t in talents %}<div data-kz-row><dt>{{ t.name }}</dt><dd>{{ t.text }}</dd></div>{% endfor %}</dl>
+</section>
+
+<section class="panel kz-wiki-section" id="identites">
+  <h2>Identités de jeu</h2>
+  <p>L'équivalent de la nature de Pokémon : une par équipe, tirée au début de la partie. +{{ identity_pct }} % sur une stat, −{{ identity_pct }} % sur une autre. Celle des adversaires n'est pas affichée en combat.</p>
+  <dl class="kz-wiki-list">{% for i in identities %}<div data-kz-row><dt>{{ i.name }}</dt><dd>{{ i.text }}</dd></div>{% endfor %}</dl>
+</section>
+
+<section class="panel kz-wiki-section" id="statuts">
+  <h2>Statuts</h2>
+  <p>Un seul statut à la fois (la confusion à part) ; tout s'efface à la manche suivante. Une attaque à effet secondaire perd {{ effect_power }} % de puissance et {{ effect_acc }} points de précision.</p>
+  <dl class="kz-wiki-list">{% for e in effects %}<div data-kz-row><dt><span class="kz-status" data-effect="{{ e.id }}">{{ e.short }}</span> {{ e.name }}</dt><dd>{{ e.help|capfirst }}.</dd></div>{% endfor %}</dl>
+</section>
+
+<section class="panel kz-wiki-section" id="attaques">
+  <h2>Attaques</h2>
+  <p>Leur puissance (10 à 150, surtout basse) et leur précision (surtout 85 % et plus) sont tirées pour chaque équipe à chaque partie. Les équipes apprennent de nouvelles attaques tous les 2 à 5 niveaux.</p>
+  <table class="kz-wiki-table"><thead><tr><th scope="col">Attaque</th><th scope="col">Type</th><th scope="col">Catégorie</th></tr></thead><tbody>
+  {% for a in attacks %}<tr data-kz-row><td>{{ a.name }}</td><td><span class="kz-type" data-type="{{ a.type }}">{{ a.type }}</span></td><td>{{ a.cat|capfirst }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+
+<section class="panel kz-wiki-section" id="boosts">
+  <h2>Attaques de boost</h2>
+  <p>Elles ne font pas de dégâts : elles montent tes stats ou baissent celles de l'adversaire, d'un ou deux étages (de −6 à +6, comme dans Pokémon : +1 = ×1,5, +2 = ×2, −1 = ×0,67, −2 = ×0,5). Les étages s'effacent à la manche suivante.</p>
+  <table class="kz-wiki-table"><thead><tr><th scope="col">Attaque</th><th scope="col">Type</th><th scope="col">Effet</th></tr></thead><tbody>
+  {% for b in boosts %}<tr data-kz-row><td>{{ b.name }}</td><td><span class="kz-type" data-type="{{ b.type }}">{{ b.type }}</span></td><td>{{ b.text }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+
+<section class="panel kz-wiki-section" id="tenus">
+  <h2>Objets tenus</h2>
+  <p>Un seul pour toute l'équipe, à changer entre deux matchs. Les grandes équipes en tiennent un aux internationaux et en finale, caché jusqu'à ce qu'il agisse.</p>
+  <ul class="kz-wiki-items">{% for h in held %}<li data-kz-row><img src="{{ h.icon }}" alt="" width="36" height="36"><div><b>{{ h.name }}</b> <span class="kz-kind is-{{ h.kind }}">{% if h.kind == "bon" %}bon{% elif h.kind == "risque" %}à double tranchant{% else %}piégé{% endif %}</span><p>{{ h.text }}</p></div></li>{% endfor %}</ul>
+</section>
+
+<section class="panel kz-wiki-section" id="equipement">
+  <h2>Objets d'équipement</h2>
+  <p>Un par joueur : de +5 à +40 % sur la stat de son poste (plus forts en fin d'année).</p>
+  <ul class="kz-wiki-items">{% for e in equipment %}<li data-kz-row><img src="{{ e.icon }}" alt="" width="36" height="36"><div><b>{{ e.stat }}</b><p>{{ e.names|join:", " }}</p></div></li>{% endfor %}</ul>
+</section>
+
+<section class="panel kz-wiki-section" id="soins">
+  <h2>Soins</h2>
+  <p>Une potion se boit pendant le combat, à la place d'une attaque, et une seule par manche. Le sac en garde {{ potion_max }} au plus. Les meilleures se trouvent plutôt en fin d'année.</p>
+  <ul class="kz-wiki-items">{% for p in potions %}<li data-kz-row><img src="{{ p.icon }}" alt="" width="36" height="36"><div><b>{{ p.name }}</b><p>{{ p.text }}</p></div></li>{% endfor %}</ul>
+  <p class="small muted">Butin : un objet à la fin de chaque match, gagné ou perdu (potion {{ loot.potion }} %, équipement {{ loot.item }} %, objet tenu {{ loot.held }} %).</p>
+</section>
+
+<section class="panel kz-wiki-section" id="patchs">
+  <h2>Patchs et événements</h2>
+  <p data-kz-row>Patch : à chaque split, un patch donne de +{{ patch_min }} à +{{ patch_max }} % à un ou deux postes, pour toutes les équipes.</p>
+  <p>Événements : avant chaque match, chaque joueur a une petite chance d'en avoir un.</p>
+  <table class="kz-wiki-table"><thead><tr><th scope="col">Événement</th><th scope="col" class="num">Effet</th></tr></thead><tbody>
+  {% for name, pct in events %}<tr data-kz-row><td>{{ name }}</td><td class="num">{% if pct > 0 %}+{% endif %}{{ pct }} %</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script>{% endblock %}

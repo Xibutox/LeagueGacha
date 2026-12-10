@@ -286,3 +286,48 @@
 }
 .kz-inline { flex-wrap: wrap; }
 .kz-inline select { max-width: 100%; min-width: 0; }
+/* Boosts, potions, identité, patch, wiki */
+.kz-stages { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.kz-stage { padding: 0 6px; border-radius: 3px; font: 700 .72rem/1.5 var(--display); cursor: help; }
+.kz-stage.is-up { color: #10131c; background: #7be0a1; }
+.kz-stage.is-down { color: #fff; background: #c92a3a; }
+.kz-boost-text { font-weight: 700; }
+.kz-bag-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.kz-bag-row[hidden] { display: none; }
+.kz-potion-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 5px; font: 600 .85rem/1.2 var(--display);
+  color: var(--text); background: var(--abyss); border: 1px solid #c8aa6e; cursor: pointer; }
+.kz-potion-btn img { border: 1px solid #c8aa6e; }
+.kz-potion-btn:hover:not(:disabled) { background: var(--rift-2); }
+.kz-potion-btn:disabled { opacity: .45; cursor: not-allowed; }
+.kz-potion-btn:focus-visible { outline: 2px solid var(--hextech); outline-offset: 2px; }
+.kz-potions { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.kz-potions li { display: flex; align-items: center; gap: 8px; }
+.kz-potions img { border: 1px solid #c8aa6e; }
+.kz-traits { display: grid; gap: 6px; margin: 0 0 12px; }
+.kz-traits div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.kz-traits dt { color: var(--muted); font-size: .85rem; }
+.kz-traits dd { margin: 0; }
+.kz-patch-line { color: var(--gold); }
+@media (max-width: 700px) {
+  .kz-traits div { grid-template-columns: 1fr; gap: 2px; }
+  .kz-bag-row { position: sticky; bottom: 0; }
+}
+.kz-wiki-search { display: grid; gap: 6px; max-width: 520px; margin: 0 0 14px; }
+.kz-wiki-search input { padding: 10px 12px; font: inherit; color: var(--text); background: var(--abyss); border: 1px solid var(--steel); }
+.kz-wiki-search input:focus-visible { outline: 2px solid var(--hextech); outline-offset: 1px; }
+.kz-wiki-toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 16px; }
+.kz-wiki-section { margin-bottom: 16px; }
+.kz-wiki-section[hidden], .kz-wiki-section [hidden] { display: none; }
+.kz-wiki-section h2 { margin-top: 0; }
+.kz-wiki-table { width: 100%; border-collapse: collapse; }
+.kz-wiki-table th, .kz-wiki-table td { padding: 6px 8px; border-bottom: 1px solid var(--steel); text-align: left; }
+.kz-wiki-table thead th { color: var(--muted); font: 600 .8rem/1 var(--display); }
+.kz-wiki-table .num { text-align: right; }
+.kz-wiki-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 18px; margin: 0; }
+.kz-wiki-list div { padding: 8px 0; border-bottom: 1px solid var(--steel); }
+.kz-wiki-list dt { font-weight: 700; }
+.kz-wiki-list dd { margin: 2px 0 0; color: var(--muted); }
+.kz-wiki-items { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.kz-wiki-items li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px; background: var(--abyss); border: 1px solid var(--steel); }
+.kz-wiki-items img { border: 1px solid #c8aa6e; }
+.kz-wiki-items p { margin: 2px 0 0; font-size: .85rem; color: var(--muted); }

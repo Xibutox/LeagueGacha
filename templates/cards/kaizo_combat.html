@@ -8,6 +8,8 @@
     <h2 id="kz-me-panel-title">Ton équipe</h2>
     <p class="kz-panel-tags"><span class="kz-type" id="kz-me-ptype"></span> <b id="kz-me-talent"></b></p>
     <p class="muted small" id="kz-me-talent-help"></p>
+    <p class="small" id="kz-me-identity"></p>
+    <p class="small kz-patch-line" id="kz-patch"></p>
     <div class="kz-panel-held" id="kz-me-held"></div>
     <table class="kz-panel-table">
       <thead><tr><th scope="col">Poste</th><th scope="col">Stat</th><th scope="col" class="num">Niv.</th><th scope="col" class="num">Valeur</th></tr></thead>
@@ -19,14 +21,14 @@
     <div class="kz-score" id="kz-score" aria-live="polite"></div>
     <div class="kz-arena" id="kz-arena">
       <div class="kz-plate is-opp">
-        <div class="kz-name"><b id="kz-opp-name"></b> <span class="kz-type" id="kz-opp-type"></span> <span class="muted small" id="kz-opp-level"></span> <span id="kz-opp-status"></span></div>
+        <div class="kz-name"><b id="kz-opp-name"></b> <span class="kz-type" id="kz-opp-type"></span> <span class="muted small" id="kz-opp-level"></span> <span id="kz-opp-status"></span> <span id="kz-opp-stages" class="kz-stages"></span></div>
         <div class="kz-hp" role="meter" aria-label="PV adverses" aria-valuemin="0" aria-valuemax="100" id="kz-opp-meter"><span id="kz-opp-hp"></span></div>
         <div class="muted small" id="kz-opp-info"></div>
       </div>
       <div class="kz-crest is-opp" id="kz-opp-crest" aria-hidden="true"></div>
       <div class="kz-crest is-me" id="kz-me-crest" aria-hidden="true"></div>
       <div class="kz-plate is-me">
-        <div class="kz-name"><b id="kz-me-name"></b> <span class="kz-type" id="kz-me-type"></span> <span class="muted small" id="kz-me-level"></span> <span id="kz-me-status"></span></div>
+        <div class="kz-name"><b id="kz-me-name"></b> <span class="kz-type" id="kz-me-type"></span> <span class="muted small" id="kz-me-level"></span> <span id="kz-me-status"></span> <span id="kz-me-stages" class="kz-stages"></span></div>
         <div class="kz-hp" role="meter" aria-label="Tes PV" aria-valuemin="0" id="kz-me-meter"><span id="kz-me-hp"></span></div>
         <div class="small"><b id="kz-me-hptext"></b> <span class="muted" id="kz-me-info"></span></div>
       </div>
@@ -43,6 +45,7 @@
       <p class="small muted kz-keys"><kbd>1</kbd>–<kbd>4</kbd> attaquer · <kbd>Espace</kbd> passer l'animation · <kbd>Entrée</kbd> continuer</p>
     </div>
     <div class="kz-movegrid" id="kz-moves"></div>
+    <div class="kz-bag-row" id="kz-bag" hidden aria-label="Sac"></div>
     <div class="kz-end" id="kz-end" hidden>
       <p id="kz-end-text"></p>
       <form method="post" action="{% url 'cards:kaizo_continue' %}">{% csrf_token %}<button class="btn btn-gold">Continuer</button></form>
@@ -76,4 +79,4 @@
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=41" defer></script><script src="{% static 'js/kaizo.js' %}?v=43" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=50" defer></script>{% endblock %}

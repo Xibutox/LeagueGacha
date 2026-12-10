@@ -17,13 +17,27 @@ import random
 
 # --------------------------------------------------------------------- Stats
 #: Poste → stat de combat.
-STAT_OF = {"Coach": "hp", "Bot": "atk", "Mid": "spa", "Top": "def", "Support": "spd", "Jungle": "spe"}
+#: Tout suit l'ordre des stats de Pokémon : PV, Attaque, Défense, Attaque
+#: spéciale, Défense spéciale, Vitesse (donc Coach, Bot, Top, Mid, Support, Jungle).
+STAT_OF = {"Coach": "hp", "Bot": "atk", "Top": "def", "Mid": "spa", "Support": "spd", "Jungle": "spe"}
 ROLE_OF = {v: k for k, v in STAT_OF.items()}
-STAT_LABELS = {"hp": "PV", "atk": "Attaque", "spa": "Attaque spéciale", "def": "Défense",
+STAT_LABELS = {"hp": "PV", "atk": "Attaque", "def": "Défense", "spa": "Attaque spéciale",
                "spd": "Défense spéciale", "spe": "Vitesse"}
-MEMBERS = ["Top", "Jungle", "Mid", "Bot", "Support", "Coach"]
+STAT_SHORT = {"hp": "PV", "atk": "Atq", "def": "Déf", "spa": "Atq Spé", "spd": "Déf Spé", "spe": "Vit"}
+MEMBERS = ["Coach", "Bot", "Top", "Mid", "Support", "Jungle"]
 BASE_MIN, BASE_MAX = 10, 200
 MAX_LEVEL = 100
+#: Le plafond des stats, objets et événements compris : la progression
+#: ralentit à partir de STAT_SOFT et ne dépasse jamais STAT_CAP.
+STAT_SOFT, STAT_CAP = 150, 255
+
+
+def cap_stat(value: float) -> float:
+    """Sans effet jusqu'à STAT_SOFT, puis une approche douce de STAT_CAP."""
+    if value <= STAT_SOFT:
+        return value
+    room = STAT_CAP - STAT_SOFT
+    return STAT_SOFT + room * (1 - math.exp(-(value - STAT_SOFT) / room))
 
 #: Les icônes des postes, celles du client de LoL (Community Dragon). LoL n'en
 #: a pas pour le coach : un micro-casque, dessiné dans le même style.
@@ -92,9 +106,7 @@ TALENTS = {
     "premier_sang": {"name": "Premier sang", "text": "La première attaque de chaque manche frappe ×1,3."},
     "remontada": {"name": "Remontada", "text": "+15 % d'attaque et d'attaque spéciale sous 25 % de PV."},
     "tilt": {"name": "Tilt", "text": "−10 % de défenses après avoir perdu une manche du match."},
-    "bunker": {"name": "Bunker", "text": "+10 % de défense et de défense spéciale."},
     "eclair": {"name": "Éclair", "text": "+15 % de vitesse."},
-    "verre": {"name": "Canon de verre", "text": "+12 % d'attaque et d'attaque spéciale, −10 % de défenses."},
     "clutch": {"name": "Clutch", "text": "Coups critiques deux fois plus fréquents (12 %)."},
     "regulier": {"name": "Régularité", "text": "Les dégâts varient de 0,95 à 1 au lieu de 0,85 à 1."},
     "sniper": {"name": "Sniper", "text": "+10 points de précision sur toutes les attaques."},
@@ -121,17 +133,53 @@ def talent_mods(talent: str, phase: str, hp_ratio: float = 1.0, lost_manche: boo
     elif talent == "tilt" and lost_manche:
         m["def"] *= 0.9
         m["spd"] *= 0.9
-    elif talent == "bunker":
-        m["def"] *= 1.1
-        m["spd"] *= 1.1
     elif talent == "eclair":
         m["spe"] *= 1.15
-    elif talent == "verre":
-        m["atk"] *= 1.12
-        m["spa"] *= 1.12
-        m["def"] *= 0.9
-        m["spd"] *= 0.9
     return m
+
+
+# --------------------------------------------------------------------- Identités de jeu
+#: La « nature » de Pokémon : +10 % sur une stat, −10 % sur une autre (jamais
+#: les PV). Tirée au hasard pour chaque équipe en début de partie.
+IDENTITIES = {
+    "agressive": ("Agressive", "atk", "def"), "carry_ad": ("Carry AD", "atk", "spa"),
+    "tete_brulee": ("Tête brûlée", "atk", "spd"), "bourrine": ("Bourrine", "atk", "spe"),
+    "prudente": ("Prudente", "def", "atk"), "frontline": ("Frontline", "def", "spa"),
+    "anti_ad": ("Anti-AD", "def", "spd"), "patiente": ("Patiente", "def", "spe"),
+    "carry_ap": ("Carry AP", "spa", "atk"), "teamfight": ("Teamfight", "spa", "def"),
+    "poke": ("Poke", "spa", "spd"), "scaling": ("Scaling", "spa", "spe"),
+    "disciplinee": ("Disciplinée", "spd", "atk"), "anti_ap": ("Anti-AP", "spd", "def"),
+    "peel": ("Peel", "spd", "spa"), "late_game": ("Late game", "spd", "spe"),
+    "rotations": ("Rotations", "spe", "atk"), "early_game": ("Early game", "spe", "def"),
+    "skirmish": ("Skirmish", "spe", "spa"), "tempo": ("Tempo", "spe", "spd"),
+}
+IDENTITY_PCT = 10
+
+
+def identity_info(key: str) -> dict:
+    name, up, down = IDENTITIES.get(key, ("", "", ""))
+    if not name:
+        return {"key": "", "name": "Aucune", "up": "", "down": "", "text": "Aucun effet."}
+    return {"key": key, "name": name, "up": up, "down": down,
+            "text": f"+{IDENTITY_PCT} % {STAT_LABELS[up]}, −{IDENTITY_PCT} % {STAT_LABELS[down]}."}
+
+
+# --------------------------------------------------------------------- Patchs
+#: Un patch par split, pour toutes les équipes : de 1 à 5 % de plus pour un
+#: ou deux postes.
+PATCH_MIN, PATCH_MAX = 1, 5
+
+
+def roll_patch(rng: random.Random, year: int, split: int) -> dict:
+    roles = rng.sample(MEMBERS, rng.choice((1, 1, 2)))
+    number = rng.randint(1, 8) + (split - 1) * 8
+    return {"name": f"Patch {year % 100}.{number}", "buffs": {r: rng.randint(PATCH_MIN, PATCH_MAX) for r in roles}}
+
+
+def patch_text(patch: dict | None) -> str:
+    if not patch:
+        return ""
+    return ", ".join(f"+{pct} % {role}" for role, pct in patch["buffs"].items())
 
 
 # --------------------------------------------------------------------- Attaques
@@ -166,7 +214,65 @@ POWER_MIN, POWER_MAX, POWER_MODE = 10, 150, 40
 
 def roll_power(rng: random.Random) -> int:
     return 5 * round(rng.triangular(POWER_MIN, POWER_MAX, POWER_MODE) / 5)
+
+
 ACC_MIN, ACC_MAX = 50, 100
+#: La précision : surtout 85 % et plus ; les faibles précisions sont rares,
+#: et les attaques les plus puissantes visent un peu moins bien.
+ACC_WEIGHTS = {100: 30, 95: 22, 90: 20, 85: 12, 80: 6, 75: 4, 70: 3, 60: 2, 50: 1}
+STRONG_POWER = 110
+
+
+def roll_acc(rng: random.Random, power: int = 0) -> int:
+    acc = rng.choices(list(ACC_WEIGHTS), weights=list(ACC_WEIGHTS.values()))[0]
+    if power >= STRONG_POWER:
+        acc -= 10
+    return max(ACC_MIN, acc)
+
+
+# --------------------------------------------------------------------- Boosts
+#: Les étages de stats de Pokémon (−6 à +6) : ×(2+n)/2 en hausse, ×2/(2−n) en baisse.
+STAGE_MAX = 6
+BOOST_STATS = ("atk", "def", "spa", "spd", "spe")
+
+
+def stage_mult(n: int) -> float:
+    return (2 + n) / 2 if n >= 0 else 2 / (2 - n)
+
+
+#: (nom, type, cible, {stat: étages}). Les attaques de statut ne font pas de
+#: dégâts : elles montent ses propres stats ou baissent celles de l'adversaire.
+BOOST_MOVES = [
+    ("Rage de vaincre", "Agressif", "self", {"atk": 2}), ("Lethal Tempo", "Agressif", "self", {"atk": 1, "spe": 1}),
+    ("Intimidation", "Agressif", "opp", {"atk": -1}), ("Pression constante", "Agressif", "opp", {"def": -2}),
+    ("Prio sur le drake", "Macro", "self", {"spa": 1, "spd": 1}), ("Stack de buffs", "Macro", "self",
+                                                                    {"atk": 1, "def": 1}),
+    ("Contrôle de la jungle", "Macro", "opp", {"spe": -2}), ("Vision profonde", "Macro", "opp", {"spd": -1}),
+    ("Méditation", "Mental", "self", {"spa": 2}), ("Discours du coach", "Mental", "self", {"def": 1, "spd": 1}),
+    ("Mind break", "Mental", "opp", {"spa": -2}), ("Provocation", "Mental", "opp", {"spd": -2}),
+    ("Échauffement mécanique", "Mécanique", "self", {"atk": 2}), ("Mise en jambes", "Mécanique", "self", {"spe": 2}),
+    ("Feinte", "Mécanique", "opp", {"def": -2}), ("Baiting", "Mécanique", "opp", {"atk": -1, "spa": -1}),
+    ("Mur de fer", "Défensif", "self", {"def": 2}), ("Amnésie", "Défensif", "self", {"spd": 2}),
+    ("Ralentir le jeu", "Défensif", "opp", {"spe": -1}), ("Peel collectif", "Défensif", "self",
+                                                           {"def": 1, "spd": 1}),
+]
+#: La part des attaques de boost parmi celles tirées au sort.
+BOOST_SHARE = 0.25
+
+
+def boost_text(boost: dict) -> str:
+    """« +2 Attaque » ou « −1 Vitesse adverse »."""
+    whose = "" if boost["target"] == "self" else " adverse"
+    parts = [f"{'+' if n > 0 else '−'}{abs(n)} {STAT_SHORT[s]}" for s, n in boost["stats"].items()]
+    return ", ".join(parts) + whose
+
+
+def make_boost(rng: random.Random, entry: tuple) -> dict:
+    name, typ, target, stats = entry
+    boost = {"target": target, "stats": dict(stats)}
+    return {"name": name, "type": typ, "cat": "statut", "power": 0,
+            "acc": 100 if target == "self" else rng.choice((85, 90, 95, 100)),
+            "boost": boost, "boost_text": boost_text(boost)}
 
 # --------------------------------------------------------------------- Effets secondaires
 #: Les statuts de Pokémon. Un seul statut à la fois (la confusion à part) ;
@@ -188,19 +294,26 @@ EFFECT_CHANCES = (10, 15, 20, 25, 30)
 
 
 def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: str | None = None,
-                same_type_chance: float = 0.5, same_type: bool | None = None) -> dict:
-    """Une attaque tirée au sort, avec sa puissance et sa précision.
-    same_type force (True) ou exclut (False) le type de l'équipe ; sinon il
-    sort avec la probabilité same_type_chance."""
+                same_type_chance: float | None = None, same_type: bool | None = None,
+                boost: bool | None = None) -> dict:
+    """Une attaque tirée au sort, avec sa puissance et sa précision : au
+    hasard parmi toutes, sans préférence pour le type de l'équipe (sauf si
+    same_type le force). boost : True pour une attaque de statut, False pour
+    une attaque qui fait des dégâts, None pour laisser le hasard choisir."""
+    if boost is None:
+        boost = rng.random() < BOOST_SHARE
+    if boost:
+        pool = [b for b in BOOST_MOVES if b[0] not in exclude] or BOOST_MOVES
+        return make_boost(rng, rng.choice(pool))
     pool = [a for a in ATTACKS if a[0] not in exclude]
-    if team_type:
+    if team_type and (same_type is not None or same_type_chance is not None):
         if same_type is None:
             same_type = rng.random() < same_type_chance
         typed = [a for a in pool if (a[1] == team_type) == same_type]
         pool = typed or pool
     name, typ, cat = rng.choice(pool)
-    move = {"name": name, "type": typ, "cat": cat,
-            "power": roll_power(rng), "acc": rng.randrange(ACC_MIN, ACC_MAX + 1, 5)}
+    power = roll_power(rng)
+    move = {"name": name, "type": typ, "cat": cat, "power": power, "acc": roll_acc(rng, power)}
     if rng.random() < EFFECT_SHARE:
         # Un effet secondaire se paie en dégâts et en précision.
         move["effect"] = rng.choice(list(EFFECTS))
@@ -211,15 +324,31 @@ def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: 
     return move
 
 
-def roll_moveset(rng: random.Random, team_type: str) -> list[dict]:
-    """Quatre attaques : deux du type de l'équipe, deux d'autres types."""
+def roll_moveset(rng: random.Random, team_type: str = "") -> list[dict]:
+    """Quatre attaques entièrement au hasard (une équipe peut très bien
+    commencer sans attaque de son type) ; au moins une fait des dégâts."""
     moves, names = [], set()
-    for same in (True, True, False, False):
-        m = roll_attack(rng, names, team_type, same_type=same)
+    for i in range(4):
+        m = roll_attack(rng, names, boost=False if i == 0 else None)
         moves.append(m)
         names.add(m["name"])
     rng.shuffle(moves)
     return moves
+
+
+def roll_learnset(rng: random.Random, start: int, moves: list[dict], gap=(2, 5)) -> list[dict]:
+    """Les attaques que l'équipe apprendra : tirées dès le début de la
+    partie, à des niveaux irréguliers (tous les 2 à 5 niveaux)."""
+    names = {m["name"] for m in moves}
+    out = []
+    level = start
+    while True:
+        level += rng.randint(*gap)
+        if level > MAX_LEVEL:
+            return out
+        m = roll_attack(rng, names)
+        names.add(m["name"])
+        out.append({"level": level, "move": m})
 
 
 # Les stats de base varient d'une partie à l'autre autour de l'estimation
@@ -233,16 +362,41 @@ def jitter_base(rng: random.Random, base: float) -> int:
 
 # --------------------------------------------------------------------- Objets
 ITEMS = [
-    ("Souris gaming", "atk"), ("Clavier mécanique", "spa"), ("Casque antibruit", "spd"),
-    ("Chaise ergonomique", "def"), ("Boisson énergisante", "spe"), ("Carnet de stratégie", "hp"),
-    ("Écran 360 Hz", "spe"), ("Tapis XXL", "atk"), ("Coach mental", "spd"), ("Bootcamp en Corée", "spa"),
-    ("Kiné d'équipe", "def"), ("Analyste vidéo", "hp"),
+    ("Carnet de stratégie", "hp"), ("Analyste vidéo", "hp"), ("Data analyst", "hp"), ("Salle de scrim", "hp"),
+    ("Souris gaming", "atk"), ("Tapis XXL", "atk"), ("Micro-casque pro", "atk"), ("Sponsor énergie", "atk"),
+    ("Chaise ergonomique", "def"), ("Kiné d'équipe", "def"), ("Préparateur physique", "def"),
+    ("Nutritionniste", "def"),
+    ("Clavier mécanique", "spa"), ("Bootcamp en Corée", "spa"), ("Écran incurvé", "spa"),
+    ("Bootcamp au Japon", "spa"),
+    ("Casque antibruit", "spd"), ("Coach mental", "spd"), ("Psychologue", "spd"), ("Chef cuisinier", "spd"),
+    ("Boisson énergisante", "spe"), ("Écran 360 Hz", "spe"), ("Fibre optique", "spe"), ("Streamer motivant", "spe"),
 ]
 
 
 #: L'icône d'un objet d'équipement selon sa stat : un objet de base de LoL
 #: qui donne la même chose (vitesse = bottes, Attaque = épée…).
-ITEM_ICON = {"atk": "1038", "spa": "1058", "def": "1031", "spd": "1057", "spe": "1001", "hp": "1011"}
+ITEM_ICON = {"hp": "1011", "atk": "1038", "def": "1031", "spa": "1058", "spd": "1057", "spe": "1001"}
+
+
+# --------------------------------------------------------------------- Soins
+#: Les objets de soin, limités : un par manche au plus, à la place d'une
+#: attaque (comme dans Pokémon), et peu nombreux dans le sac.
+POTIONS = {
+    "potion": {"name": "Potion de vie", "lol": "2003", "heal": 20, "text": "Rend 20 PV."},
+    "biscuit": {"name": "Biscuit de rajeunissement", "lol": "2010", "heal": 50, "text": "Rend 50 PV."},
+    "potion_rechargeable": {"name": "Potion rechargeable", "lol": "2031", "heal": 100, "text": "Rend 100 PV."},
+    "potion_corrompue": {"name": "Potion corrompue", "lol": "2033", "heal": 60, "cure": True,
+                         "text": "Rend 60 PV et soigne le statut et la confusion."},
+}
+POTION_BAG_MAX = 5
+
+
+def potion_for_progress(rng: random.Random, progress: float) -> str:
+    """La potion trouvée : la plus petite au début de l'année, de meilleures
+    ensuite (progress de 0 à 1)."""
+    weights = {"potion": max(0.1, 1 - progress), "biscuit": 0.2 + progress * 0.6,
+               "potion_corrompue": progress * 0.5, "potion_rechargeable": max(0.0, progress - 0.4)}
+    return rng.choices(list(weights), weights=list(weights.values()))[0]
 
 
 def roll_item(rng: random.Random, strength: float = 1.0) -> dict:
@@ -316,8 +470,26 @@ HELD = {
     "orbe_flamme": {"name": "Orbe Flamme", "lol": "3068", "kind": "mauvais",
                     "text": "Brûle l'équipe à la fin du premier tour (attaques physiques ×0,5). Protège du "
                             "sommeil, du gel et de la paralysie : à tenter avec une équipe spéciale."},
+    "bandeau": {"name": "Bandeau", "lol": "3156", "kind": "bon",
+                "text": "Une chance sur 10 de survivre à un coup fatal avec 1 PV."},
+    "poudre_blanche": {"name": "Poudre Blanche", "lol": "3102", "kind": "bon",
+                       "text": "Annule les baisses de stats subies, une fois par manche."},
+    "lentille_large": {"name": "Lentille Large", "lol": "3094", "kind": "bon", "text": "Précision ×1,1."},
+    "griffe_rasoir": {"name": "Griffe Rasoir", "lol": "3046", "kind": "bon",
+                      "text": "Coups critiques deux fois plus fréquents."},
+    "grosse_racine": {"name": "Grosse Racine", "lol": "3065", "kind": "bon",
+                      "text": "Les soins (objets, potions) rendent 30 % de plus."},
+    "bracelet_macho": {"name": "Bracelet Macho", "lol": "3143", "kind": "risque",
+                       "text": "Vitesse ×0,5 en combat, mais deux fois plus d'expérience après chaque match."},
+    "oeuf_chance": {"name": "Œuf Chance", "lol": "1052", "kind": "bon",
+                    "text": "Aucun effet en combat ; 50 % d'expérience en plus après chaque match."},
+    "piece_rune": {"name": "Pièce Rune", "lol": "3070", "kind": "bon",
+                   "text": "Aucun effet en combat ; deux fois plus d'argent après chaque match."},
 }
 CHOICE = {"bandeau_choix": "atk", "lunettes_choix": "spa", "mouchoir_choix": "spe"}
+#: Les objets tenus qui jouent après le match (expérience, argent).
+XP_HELD = {"bracelet_macho": 2.0, "oeuf_chance": 1.5}
+MONEY_HELD = {"piece_rune": 2.0}
 
 
 def held(side: dict) -> str:
@@ -337,6 +509,8 @@ def battle_stats(side: dict, phase: str, hp_ratio: float = 1.0, lost_manche: boo
             "events": {poste: [nom, %]}, "talent"}"""
     out = {}
     talent = talent_mods(side.get("talent", ""), phase, hp_ratio, lost_manche)
+    _, up, down = IDENTITIES.get(side.get("identity") or "", ("", "", ""))
+    patch = (side.get("patch") or {}).get("buffs") or {}
     for member, info in side["members"].items():
         stat = STAT_OF[member]
         value = stat_value(stat, info["base"], info["level"])
@@ -346,15 +520,23 @@ def battle_stats(side: dict, phase: str, hp_ratio: float = 1.0, lost_manche: boo
         event = (side.get("events") or {}).get(member)
         if event:
             value *= 1 + event[1] / 100
-        out[stat] = max(1, value * talent[stat])
+        if member in patch:
+            value *= 1 + patch[member] / 100
+        value *= 1 + (IDENTITY_PCT / 100 if stat == up else -IDENTITY_PCT / 100 if stat == down else 0)
+        # Le plafond : objets, événements, talent et identité compris.
+        out[stat] = max(1, cap_stat(value * talent[stat]))
+    # Puis ce qui ne dure que le combat : objets tenus, étages de boost.
     item = held(side)
     if item in CHOICE:
         out[CHOICE[item]] *= 1.5
-    elif item == "balle_fer":
+    elif item in ("balle_fer", "bracelet_macho"):
         out["spe"] *= 0.5
     if side.get("boosted"):  # Vulné-Assurance déclenchée
         out["atk"] *= 2
         out["spa"] *= 2
+    for stat, n in (side.get("stages") or {}).items():
+        if n:
+            out[stat] *= stage_mult(n)
     return out
 
 
@@ -371,6 +553,8 @@ def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase
     acc = move["acc"] + (10 if attacker.get("talent") == "sniper" else 0)
     if held(attacker) == "lentille_zoom" and attacker.get("second"):
         acc *= 1.2
+    elif held(attacker) == "lentille_large":
+        acc *= 1.1
     if rng.random() * 100 >= acc:
         return {"hit": False, "dmg": 0, "crit": False, "eff": 1.0, "stab": False}
     physical = move["cat"] == "physique"
@@ -381,7 +565,8 @@ def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase
     stab = move["type"] == attacker.get("type")
     eff = type_multiplier(move["type"], defender.get("type"))
     low = 0.95 if attacker.get("talent") == "regulier" else 0.85
-    chance = CRIT_CHANCE * (2 if attacker.get("talent") == "clutch" else 1)
+    chance = CRIT_CHANCE * (2 if attacker.get("talent") == "clutch" else 1) \
+        * (2 if held(attacker) == "griffe_rasoir" else 1)
     crit = (rng.random() < chance) if crit_roll is None else crit_roll
     value = base * (STAB if stab else 1) * eff * rng.uniform(low, 1.0) * (CRIT_MULT if crit else 1)
     if first_strike and attacker.get("talent") == "premier_sang":
@@ -395,28 +580,45 @@ def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase
     return {"hit": True, "dmg": max(1, int(value)), "crit": crit, "eff": eff, "stab": stab}
 
 
-def choose_attack(rng: random.Random, attacker: dict, defender: dict, phase: str, noise: float = 0.35) -> int:
+def choose_attack(rng: random.Random, attacker: dict, defender: dict, phase: str, noise: float = 0.35,
+                  hp_ratio: float = 1.0) -> int:
     """L'IA : l'attaque aux meilleurs dégâts attendus (puissance × précision
-    × STAB × type × rapport des stats), avec une part de hasard."""
+    × STAB × type × rapport des stats), avec une part de hasard. Un boost
+    vaut le coup tôt dans la manche, tant que l'étage n'est pas déjà haut."""
     a_stats = battle_stats(attacker, phase)
     d_stats = battle_stats(defender, phase)
-    best, best_value = 0, -1.0
-    for i, move in enumerate(attacker["moves"]):
+    values = []
+    for move in attacker["moves"]:
+        if move.get("cat") == "statut":
+            values.append(None)
+            continue
         physical = move["cat"] == "physique"
         ratio = a_stats["atk" if physical else "spa"] / d_stats["def" if physical else "spd"]
         value = (move["power"] * move["acc"] / 100 * ratio * type_multiplier(move["type"], defender["type"])
                  * (STAB if move["type"] == attacker["type"] else 1))
         if move.get("effect") and not (defender.get("status") and move["effect"] != "confusion"):
             value *= 1 + move["chance"] / 100 * 1.5  # un statut vaut bien quelques dégâts
+        values.append(value)
+    best_damage = max([v for v in values if v is not None] or [1.0])
+    best, best_value = 0, -1.0
+    for i, move in enumerate(attacker["moves"]):
+        value = values[i]
+        if value is None:
+            boost = move["boost"]
+            stages = (attacker if boost["target"] == "self" else defender).get("stages") or {}
+            room = sum(max(0, 2 - abs(stages.get(s, 0))) for s in boost["stats"])
+            # Utile si l'étage est encore bas et qu'on a le temps d'en profiter.
+            value = best_damage * 0.45 * min(room, 2) * hp_ratio * move["acc"] / 100
         value *= 1 + rng.uniform(-noise, noise)
         if value > best_value:
             best, best_value = i, value
     return best
 
 
-#: Les PV d'une manche : la stat de PV (le coach) multipliée, pour régler la
-#: part des manches gagnées d'un seul coup (cible : ~10 %).
-HP_FACTOR = 2.0
+#: Les PV d'une manche : la stat de PV (le coach) multipliée. ×1,5 au
+#: simulateur : une manche dure 3,5 tours en moyenne, ~16 % se gagnent d'un
+#: seul coup, moins de 5 % dépassent 7 tours.
+HP_FACTOR = 1.5
 
 
 def max_hp(side: dict, phase: str) -> int:
@@ -496,7 +698,9 @@ def _held_event(i: int, item: str, text: str, **extra) -> dict:
     return {"who": "me" if i == 0 else "opp", "event": "objet", "item": item, "text": text, **extra}
 
 
-def _heal(manche: dict, i: int, amount: int) -> int:
+def _heal(manche: dict, i: int, amount: int, side: dict | None = None) -> int:
+    if side is not None and held(side) == "grosse_racine":
+        amount = round(amount * 1.3)
     amount = max(0, min(amount, manche["max"][i] - manche["hp"][i]))
     manche["hp"][i] += amount
     return amount
@@ -508,29 +712,74 @@ def _hurt(manche: dict, i: int, amount: int) -> int:
     return amount
 
 
-def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: int, phase: str) -> list[dict]:
+def _apply_boost(manche: dict, sides: list, who: int, move: dict, used: list) -> tuple[int, dict, list]:
+    """Une attaque de statut : les étages réellement changés (bornés à ±6),
+    et les lignes d'objets qu'elle déclenche (Poudre Blanche)."""
+    boost = move["boost"]
+    target = who if boost["target"] == "self" else 1 - who
+    stages = manche["stages"][target]
+    changed = {}
+    for stat, n in boost["stats"].items():
+        new = max(-STAGE_MAX, min(STAGE_MAX, stages.get(stat, 0) + n))
+        if new != stages.get(stat, 0):
+            changed[stat] = new - stages.get(stat, 0)
+            stages[stat] = new
+    after = []
+    if (any(n < 0 for n in changed.values()) and held(sides[target]) == "poudre_blanche"
+            and "poudre_blanche" not in used[target]):
+        used[target].append("poudre_blanche")
+        for stat in list(stages):
+            stages[stat] = max(0, stages[stat])
+        after.append(_held_event(target, "poudre_blanche", "annule les baisses de stats grâce à sa Poudre Blanche."))
+    return target, changed, after
+
+
+def use_potion(manche: dict, side: dict, i: int, potion: str) -> dict:
+    """Une potion à la place de l'attaque : la ligne du journal."""
+    info = POTIONS[potion]
+    healed = _heal(manche, i, info["heal"], side)
+    cured = False
+    if info.get("cure"):
+        cured = bool(_status(manche)[i] or (manche.get("confusion") or [0, 0])[i])
+        _status(manche)[i] = None
+        manche.setdefault("confusion", [0, 0])[i] = 0
+        manche.setdefault("sleep", [0, 0])[i] = 0
+    manche.setdefault("potion_used", [False, False])[i] = True
+    text = f"utilise {'une ' if potion == 'potion' else ''}{info['name']} : +{healed} PV" + (", statut soigné" if cured else "")
+    return {"who": "me" if i == 0 else "opp", "event": "soin", "item": potion, "heal": healed, "text": text + "."}
+
+
+def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: int, phase: str,
+              potion: str | None = None) -> list[dict]:
     """Un tour : les deux équipes attaquent, la plus rapide d'abord (égalité :
-    pile ou face), puis le poison et la brûlure. manche : {"hp": [moi,
-    adversaire], "max", "turn", "first", "lost", "status", "sleep",
-    "confusion"}. Renvoie le journal : une ligne par attaque ou par
-    événement, avec les PV après coup."""
+    pile ou face), puis le poison et la brûlure. potion : le joueur boit une
+    potion au lieu d'attaquer (avant tout le reste, comme dans Pokémon).
+    manche : {"hp": [moi, adversaire], "max", "turn", "first", "lost",
+    "status", "sleep", "confusion", "stages"…}. Renvoie le journal : une
+    ligne par attaque ou par événement, avec les PV après coup."""
     status = _status(manche)
     used = _used(manche)
     lock = manche.setdefault("lock", [None, None])
     boosted = manche.setdefault("boosted", [False, False])
-    sides = [dict(me, status=status[0], boosted=boosted[0]), dict(opp, status=status[1], boosted=boosted[1])]
+    stages = manche.setdefault("stages", [{}, {}])
+    sides = [dict(me, status=status[0], boosted=boosted[0], stages=stages[0]),
+             dict(opp, status=status[1], boosted=boosted[1], stages=stages[1])]
     # Les objets Choix bloquent sur la première attaque de la manche.
     if lock[0] is not None:
         my_move = lock[0]
-    opp_move = lock[1] if lock[1] is not None else choose_attack(rng, sides[1], sides[0], phase)
-    for i, move in ((0, my_move), (1, opp_move)):
-        if held(sides[i]) in CHOICE and lock[i] is None:
+    opp_move = lock[1] if lock[1] is not None else choose_attack(
+        rng, sides[1], sides[0], phase, hp_ratio=manche["hp"][1] / manche["max"][1])
+    for i, move in ((0, None if potion else my_move), (1, opp_move)):
+        if move is not None and held(sides[i]) in CHOICE and lock[i] is None:
             lock[i] = move
     log = []
 
     def note(line):
         line["hp"] = list(manche["hp"])
         log.append(line)
+
+    if potion:
+        note(use_potion(manche, sides[0], 0, potion))
 
     # L'ordre : la vitesse, sauf Vive Griffe (une chance sur 5) et Ralentiqueue.
     priority = [0, 0]
@@ -552,11 +801,28 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
         name = "me" if who == 0 else "opp"
         if manche["hp"][who] <= 0 or manche["hp"][target] <= 0:
             break
+        if who == 0 and potion:
+            continue  # le tour du joueur est passé à boire
         before = len(log)
         acts = _can_act(rng, manche, who, sides[who], phase, log, name)
         for line in log[before:]:
             line["hp"] = list(manche["hp"])
         if not acts:
+            continue
+        if moves[who].get("cat") == "statut":
+            move = moves[who]
+            hit = move["boost"]["target"] == "self" or rng.random() * 100 < move["acc"] + (
+                10 if sides[who].get("talent") == "sniper" else 0)
+            if not hit:
+                note({"who": name, "move": move["name"], "type": move["type"], "hit": False, "dmg": 0,
+                      "crit": False, "eff": 1.0, "stab": False, "status_move": True})
+                continue
+            target_i, changed, after = _apply_boost(manche, sides, who, move, used)
+            note({"who": name, "move": move["name"], "type": move["type"], "hit": True, "dmg": 0, "crit": False,
+                  "eff": 1.0, "stab": False, "status_move": True, "boost": changed,
+                  "boost_target": "me" if target_i == 0 else "opp"})
+            for line in after:
+                note(line)
             continue
         attacker = dict(sides[who], lost_manche=manche["lost"][who], status=status[who], boosted=boosted[who],
                         second=position == 1)
@@ -572,6 +838,9 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
             dmg = manche["hp"][target] - 1
             used[target].append("ceinture_force")
             after.append(_held_event(target, "ceinture_force", "tient bon avec 1 PV grâce à sa Ceinture Force !"))
+        elif (dmg >= manche["hp"][target] > 1 and held(sides[target]) == "bandeau" and rng.random() < 0.1):
+            dmg = manche["hp"][target] - 1
+            after.append(_held_event(target, "bandeau", "tient bon avec 1 PV grâce à son Bandeau !"))
         result["dmg"] = dmg
         manche["hp"][target] = max(0, manche["hp"][target] - dmg)
         inflicted = _inflict(rng, manche, moves[who], target) if result["hit"] else None
@@ -586,7 +855,7 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
               **({"inflict": inflicted} if inflicted else {})})
         if result["hit"]:
             if held(sides[who]) == "grelot_coque" and dmg > 0 and manche["hp"][who] > 0:
-                healed = _heal(manche, who, max(1, dmg // 8))
+                healed = _heal(manche, who, max(1, dmg // 8), sides[who])
                 if healed:
                     after.append(_held_event(who, "grelot_coque", f"récupère {healed} PV grâce au Grelot Coque.",
                                              heal=healed))
@@ -608,7 +877,7 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
             if (0 < manche["hp"][target] <= manche["max"][target] // 2 and held(sides[target]) == "baie_sitrus"
                     and "baie_sitrus" not in used[target]):
                 used[target].append("baie_sitrus")
-                healed = _heal(manche, target, manche["max"][target] // 4)
+                healed = _heal(manche, target, manche["max"][target] // 4, sides[target])
                 after.append(_held_event(target, "baie_sitrus", f"mange sa Baie Sitrus : +{healed} PV.",
                                          heal=healed))
         for line in after:
@@ -624,7 +893,7 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
             note({"who": who, "event": status[i], "dmg": dmg})
         item = held(sides[i])
         if item == "restes" and manche["hp"][i] > 0:
-            healed = _heal(manche, i, max(1, manche["max"][i] // 16))
+            healed = _heal(manche, i, max(1, manche["max"][i] // 16), sides[i])
             if healed:
                 note(_held_event(i, "restes", f"récupère {healed} PV grâce aux Restes.", heal=healed))
         elif item == "piquants" and manche["hp"][i] > 0:
@@ -642,7 +911,7 @@ def new_manche(me: dict, opp: dict, phase: str, lost=(False, False)) -> dict:
     hp = [max_hp(me, phase), max_hp(opp, phase)]
     return {"hp": list(hp), "max": list(hp), "turn": 0, "first": [False, False], "lost": list(lost),
             "status": [None, None], "sleep": [0, 0], "confusion": [0, 0], "used": [[], []],
-            "lock": [None, None], "boosted": [False, False]}
+            "lock": [None, None], "boosted": [False, False], "stages": [{}, {}], "potion_used": [False, False]}
 
 
 def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed: int, max_turns: int = 60) -> bool:
@@ -652,7 +921,8 @@ def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed
     while max(wins) < wins_needed:
         manche = new_manche(me, opp, phase, lost)
         while min(manche["hp"]) > 0 and manche["turn"] < max_turns:
-            play_turn(rng, manche, me, opp, choose_attack(rng, me, opp, phase), phase)
+            play_turn(rng, manche, me, opp, choose_attack(rng, me, opp, phase, hp_ratio=manche["hp"][0] / manche["max"][0]),
+                      phase)
         winner = 0 if manche["hp"][1] <= 0 or manche["hp"][0] > manche["hp"][1] else 1
         wins[winner] += 1
         lost[1 - winner] = True
@@ -662,6 +932,6 @@ def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed
 def strength(side: dict, phase: str = "regular") -> float:
     """Une estimation de la force d'un camp (classements simulés entre IA)."""
     s = battle_stats(side, phase)
-    power = max(m["power"] * m["acc"] / 100 for m in side["moves"])
+    power = max([m["power"] * m["acc"] / 100 for m in side["moves"] if m.get("cat") != "statut"] or [20])
     return math.log(s["hp"]) + 0.5 * math.log(max(s["atk"], s["spa"])) + 0.25 * math.log(s["def"] * s["spd"]) \
         + 0.2 * math.log(s["spe"]) + 0.3 * math.log(power)

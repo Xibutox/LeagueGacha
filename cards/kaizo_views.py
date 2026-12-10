@@ -61,10 +61,14 @@ def kaizo_home(request):
     me = state["me"]
     ctx.update({
         "run": run, "state": state, "stage": kaizo.stage_label(stage) if stage else "Fin de l'année",
-        "sheet": kaizo.team_sheet(state), "me": me, "talent": R.TALENTS[me["talent"]], "planned": planned,
+        "sheet": kaizo.team_sheet(state), "me": me, "talent": R.TALENTS.get(me["talent"], {}), "planned": planned,
+        "identity": R.identity_info(me.get("identity") or ""), "patch": state.get("patch"),
+        "patch_text": R.patch_text(state.get("patch")), "next_learn": kaizo.next_learn_level(state),
+        "offers_waiting": len(me.get("offers") or []),
         "opp": opp, "scout": kaizo.scouting(state, planned["opp"]) if opp else None,
         "opp_logo": _logos(planned["opp"]).get(planned["opp"], "") if opp else "", "note_max": kaizo.NOTE_MAX,
         "result": state.get("result"), "mercato": state.get("mercato"),
+        "in_mercato": state.get("mercato") is not None,
         "standings": [{**row, "name": state["world"]["teams"][row["team"]]["name"],
                        "mine": row["team"] == state["team"]} for row in (state.get("standings") or [])],
         "level": round(kaizo.team_level_of(state)), "members": R.MEMBERS, "stat_labels": R.STAT_LABELS,
@@ -75,13 +79,44 @@ def kaizo_home(request):
         "role_icons": R.ROLE_ICONS, "item_icons": kaizo.item_icons(),
     })
     held = kaizo.held_catalog()
+    potions = kaizo.potion_catalog()
     ctx.update({
         "held": held.get(me.get("held") or ""), "bag": [held[k] for k in me.get("bag", []) if k in held],
         "result_held": held.get((state.get("result") or {}).get("held") or ""),
+        "result_potion": potions.get((state.get("result") or {}).get("potion") or ""),
+        "potions": [{**potions[k], "count": n} for k, n in (me.get("potions") or {}).items() if k in potions],
         "history": kaizo.history_rows(state, held),
         "record_year": [sum(1 for h in state["history"] if h["won"]), sum(1 for h in state["history"] if not h["won"])],
     })
     return render(request, "cards/kaizo.html", ctx)
+
+
+def kaizo_wiki(request):
+    """Le mini-wiki : tout ce qui ne change pas d'une partie à l'autre."""
+    types = R.TYPES
+    type_rows = [{"type": t, "beats": types[(i + 1) % len(types)], "weak": types[(i - 1) % len(types)]}
+                 for i, t in enumerate(types)]
+    attacks = [{"name": n, "type": t, "cat": c} for n, t, c in R.ATTACKS]
+    boosts = [{"name": n, "type": t, "target": target, "text": R.boost_text({"target": target, "stats": stats})}
+              for n, t, target, stats in R.BOOST_MOVES]
+    items_by_stat = {}
+    for name, stat in R.ITEMS:
+        items_by_stat.setdefault(stat, []).append(name)
+    icons = kaizo.item_icons()
+    equipment = [{"stat": R.STAT_LABELS[s], "icon": icons[s], "names": items_by_stat.get(s, [])} for s in R.STAT_LABELS]
+    ctx = {
+        "type_rows": type_rows, "talents": R.TALENTS.values(),
+        "identities": [R.identity_info(k) for k in R.IDENTITIES],
+        "effects": [{"id": k, **v} for k, v in R.EFFECTS.items()],
+        "attacks": attacks, "boosts": boosts, "held": kaizo.held_catalog().values(),
+        "equipment": equipment, "potions": kaizo.potion_catalog().values(), "events": R.EVENTS,
+        "stat_rows": [{"role": r, "stat": R.STAT_LABELS[s], "icon": R.ROLE_ICONS[r]} for r, s in R.STAT_OF.items()],
+        "patch_min": R.PATCH_MIN, "patch_max": R.PATCH_MAX, "identity_pct": R.IDENTITY_PCT,
+        "stat_soft": R.STAT_SOFT, "stat_cap": R.STAT_CAP, "potion_max": R.POTION_BAG_MAX,
+        "effect_power": round((1 - R.EFFECT_POWER) * 100), "effect_acc": R.EFFECT_ACC,
+        "loot": kaizo.LOOT_WEIGHTS,
+    }
+    return render(request, "cards/kaizo_wiki.html", ctx)
 
 
 @login_required
@@ -188,7 +223,9 @@ def battle_payload(run: KaizoRun) -> dict:
     catalog = kaizo.held_catalog()
     out = {"score": state["score"], "result": state.get("result"), "effects": R.EFFECTS,
            "held_items": {k: {"name": v["name"], "icon": v["icon"], "text": v["text"]} for k, v in catalog.items()},
-           "role_icons": R.ROLE_ICONS, "types": R.TYPES}
+           "role_icons": R.ROLE_ICONS, "types": R.TYPES, "stat_short": R.STAT_SHORT,
+           "potion_items": {k: {"name": v["name"], "icon": v["icon"], "text": v["text"]}
+                            for k, v in kaizo.potion_catalog().items()}}
     if not match:
         last = state.get("last_turn") or {}
         out["log"] = _log_lines(last.get("log", []), last.get("max", [1, 1]))
@@ -211,8 +248,11 @@ def battle_payload(run: KaizoRun) -> dict:
     roster = [{**row, "event": match["opp_side"]["events"].get(row["role"])} for row in scout["roster"]]
     out.update({
         "me": {"name": run.team_name, "short": my_team["short"], "logo": logos.get(state["team"], ""),
-               "type": me["type"], "talent": R.TALENTS[me["talent"]]["name"],
-               "talent_help": R.TALENTS[me["talent"]]["text"],
+               "type": me["type"], "talent": R.TALENTS.get(me["talent"], {}).get("name", ""),
+               "talent_help": R.TALENTS.get(me["talent"], {}).get("text", ""),
+               "identity": R.identity_info(me.get("identity") or ""),
+               "stages": (manche.get("stages") or [{}, {}])[0],
+               "potions": me.get("potions") or {}, "potion_used": (manche.get("potion_used") or [False])[0],
                "level": round(kaizo.team_level_of(state)), "hp": manche["hp"][0], "max": manche["max"][0],
                "moves": me["moves"], "events": match["me_events"], "status": _status_of(manche, 0),
                "sheet": sheet, "held": me.get("held") or "", "lock": (manche.get("lock") or [None, None])[0]},
@@ -221,9 +261,11 @@ def battle_payload(run: KaizoRun) -> dict:
                 "hp_pct": round(100 * manche["hp"][1] / manche["max"][1], 1),
                 "items": len(match["opp_side"]["items"]), "events": match["opp_side"]["events"],
                 "status": _status_of(manche, 1), "roster": roster, "key": match["opp"], "note": scout["note"],
+                "stages": (manche.get("stages") or [{}, {}])[1],
                 "record": [scout["wins"], scout["losses"]],
                 "held": match["opp_side"].get("held", "") if match.get("opp_held_seen") else "",
                 "held_hidden": bool(match["opp_side"].get("held")) and not match.get("opp_held_seen")},
+        "patch": state.get("patch"), "patch_text": R.patch_text(state.get("patch")),
         "wins": match["wins"], "bo": match["bo"], "manche_over": match.get("manche_over"),
         "round": kaizo.ROUND_LABELS.get(match.get("round") or "", ""), "phase": match["phase"],
     })
@@ -271,6 +313,8 @@ def kaizo_attack(request, run):
     try:
         move = int(request.POST.get("move", ""))
     except ValueError:
-        raise GameError("Attaque inconnue.")
-    kaizo.play(run, move)
+        if not request.POST.get("potion"):
+            raise GameError("Attaque inconnue.")
+        move = 0
+    kaizo.play(run, move, potion=request.POST.get("potion") or None)
     return JsonResponse(battle_payload(run))

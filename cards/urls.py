@@ -40,6 +40,7 @@ urlpatterns = [
     path("equipes/semaine/reprendre/", views.weekly_reset, name="weekly_reset"),
     path("equipes/coeur/", views.supporter_set, name="supporter"),
     path("kaizo/", kaizo_views.kaizo_home, name="kaizo"),
+    path("kaizo/wiki/", kaizo_views.kaizo_wiki, name="kaizo_wiki"),
     path("kaizo/nouvelle/", kaizo_views.kaizo_new, name="kaizo_new"),
     path("kaizo/relancer/", kaizo_views.kaizo_reset, name="kaizo_reset"),
     path("kaizo/terminer/", kaizo_views.kaizo_give_up, name="kaizo_give_up"),

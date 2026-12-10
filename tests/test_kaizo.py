@@ -4,6 +4,7 @@ les pages (sur le split LEC des tests)."""
 import importlib.util
 import json
 import random
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -39,13 +40,19 @@ def test_type_cycle():
     assert R.type_multiplier(R.TYPES[0], R.TYPES[0]) == 1
 
 
-def test_a_moveset_is_half_the_team_type():
+def test_starting_movesets_are_fully_random():
+    """Plus de règle « deux attaques du type de l'équipe » : un vrai tirage,
+    avec au moins une attaque qui fait des dégâts."""
     rng = random.Random(1)
-    for _ in range(50):
+    same_type = Counter()
+    for _ in range(300):
         typ = rng.choice(R.TYPES)
         moves = R.roll_moveset(rng, typ)
         assert len({m["name"] for m in moves}) == 4
-        assert sum(m["type"] == typ for m in moves) == 2
+        assert any(m["cat"] != "statut" for m in moves)
+        same_type[sum(m["type"] == typ for m in moves)] += 1
+    assert same_type[0] > 20  # des équipes sans aucune attaque de leur type
+    assert len(same_type) >= 4
 
 
 def test_stats_change_from_one_run_to_the_next(pool):
@@ -216,7 +223,8 @@ def test_the_notebook_keeps_marks_and_notes_all_year(pool):
     assert scout["note"] == "Très rapide, craint le Mental"
     # Re-cliquer efface ; on ne note pas ses propres joueurs ni sa propre équipe.
     kaizo.set_player_note(state, top, "")
-    assert kaizo.scouting(state, rival_key)["roster"][0]["mark"] == ""
+    top_row = next(r for r in kaizo.scouting(state, rival_key)["roster"] if r["role"] == "Top")
+    assert top_row["mark"] == ""
     mine = str(state["world"]["teams"][state["team"]]["roster"]["Top"])
     with pytest.raises(kaizo.GameError):
         kaizo.set_player_note(state, mine, "+")
@@ -446,4 +454,182 @@ def test_attack_power_is_wide_but_mostly_low():
     assert 60 < mean < 75  # plus bas que l'ancienne moyenne (80)
     assert sum(p <= 50 for p in powers) > sum(p >= 100 for p in powers)
     moves = [R.roll_attack(rng) for _ in range(500)]
-    assert all(m["power"] >= R.POWER_MIN for m in moves)
+    assert all(m["power"] >= R.POWER_MIN for m in moves if m["cat"] != "statut")
+    assert all(m["power"] == 0 and m["boost"] for m in moves if m["cat"] == "statut")
+
+
+# --------------------------------------------------------------------- Évolutions de décembre
+def _side(**extra):
+    base = {"members": {r: {"base": 60, "level": 30} for r in R.MEMBERS}, "items": {}, "events": {}, "talent": "",
+            "type": "Macro", "moves": [{"name": "Coup", "type": "Mental", "cat": "physique", "power": 60, "acc": 100}]}
+    return {**base, **extra}
+
+
+def test_stats_follow_the_pokemon_order_and_never_pass_255():
+    assert list(R.STAT_LABELS) == ["hp", "atk", "def", "spa", "spd", "spe"]
+    assert R.MEMBERS == ["Coach", "Bot", "Top", "Mid", "Support", "Jungle"]
+    assert [R.STAT_OF[m] for m in R.MEMBERS] == list(R.STAT_LABELS)
+    assert R.cap_stat(40) == 40 and R.cap_stat(R.STAT_SOFT) == R.STAT_SOFT
+    values = [R.cap_stat(x) for x in range(0, 2000, 7)]
+    assert values == sorted(values) and max(values) < R.STAT_CAP
+    # Un monstre de fin d'année, objets et événement compris, reste sous 255.
+    huge = _side(members={r: {"base": 200, "level": 100} for r in R.MEMBERS},
+                 items={"Bot": {"name": "X", "stat": "atk", "pct": 40}}, events={"Bot": ["En feu", 15]})
+    assert all(v <= R.STAT_CAP for v in R.battle_stats(huge, "intl").values())
+    # Le début de partie ne change pas.
+    small = _side(members={r: {"base": 100, "level": 5} for r in R.MEMBERS})
+    assert R.battle_stats(small, "regular")["atk"] == R.stat_value("atk", 100, 5)
+
+
+def test_identity_is_a_pokemon_nature():
+    assert len(R.IDENTITIES) == 20
+    assert all(up != down and "hp" not in (up, down) for _, up, down in R.IDENTITIES.values())
+    plain = R.battle_stats(_side(), "regular")
+    agressive = R.battle_stats(_side(identity="agressive"), "regular")
+    assert agressive["atk"] == pytest.approx(plain["atk"] * 1.1)
+    assert agressive["def"] == pytest.approx(plain["def"] * 0.9)
+    assert agressive["spa"] == plain["spa"]
+    assert "Bunker" not in {t["name"] for t in R.TALENTS.values()}
+    assert "Canon de verre" not in {t["name"] for t in R.TALENTS.values()}
+
+
+def test_patches_buff_one_or_two_roles_for_everybody(pool):
+    rng = random.Random(3)
+    for split in (1, 2, 3):
+        patch = R.roll_patch(rng, 2026, split)
+        assert patch["name"].startswith("Patch 26.")
+        assert 1 <= len(patch["buffs"]) <= 2
+        assert all(R.PATCH_MIN <= pct <= R.PATCH_MAX for pct in patch["buffs"].values())
+    patch = {"name": "Patch 26.4", "buffs": {"Top": 3}}
+    plain = R.battle_stats(_side(), "regular")
+    patched = R.battle_stats(_side(patch=patch), "regular")
+    assert patched["def"] == pytest.approx(plain["def"] * 1.03) and patched["atk"] == plain["atk"]
+    team = next(iter(pool["teams"]))
+    run = sim.Run("patch", kaizo.make_state(pool, team, "patch", 2026))
+    kaizo.enter_stage(run)
+    assert run.state["patch"] and kaizo.my_side(run.state)["patch"] == run.state["patch"]
+    rival = next(k for k in run.state["world"]["teams"] if k != run.state["team"])
+    assert kaizo.opp_side(run.state, rival, 10, random.Random(1))["patch"] == run.state["patch"]
+
+
+def test_boost_moves_change_stages_and_stages_change_stats():
+    assert R.stage_mult(2) == 2 and R.stage_mult(-2) == 0.5 and R.stage_mult(1) == 1.5
+    swords = R.make_boost(random.Random(1), ("Rage de vaincre", "Agressif", "self", {"atk": 2}))
+    assert swords["cat"] == "statut" and swords["acc"] == 100 and swords["boost_text"] == "+2 Atq"
+    me, opp = _side(moves=[swords]), _side()
+    manche = R.new_manche(me, opp, "regular")
+    log = R.play_turn(random.Random(2), manche, me, opp, 0, "regular")
+    line = next(x for x in log if x.get("who") == "me")
+    assert line["status_move"] and line["boost"] == {"atk": 2} and line["dmg"] == 0
+    assert manche["stages"][0] == {"atk": 2}
+    for _ in range(5):
+        R.play_turn(random.Random(2), manche, me, opp, 0, "regular")
+    assert manche["stages"][0]["atk"] == R.STAGE_MAX  # borné à +6
+    boosted = R.battle_stats(dict(me, stages={"atk": 2}), "regular")
+    assert boosted["atk"] == pytest.approx(R.battle_stats(me, "regular")["atk"] * 2)
+    # La Poudre Blanche annule une baisse, une fois.
+    screech = R.make_boost(random.Random(1), ("Feinte", "Mécanique", "opp", {"def": -2}))
+    screech["acc"] = 100
+    me, opp = _side(moves=[screech]), _side(held="poudre_blanche")
+    manche = R.new_manche(me, opp, "regular")
+    log = R.play_turn(random.Random(2), manche, me, opp, 0, "regular")
+    assert manche["stages"][1] == {"def": 0} and any(x.get("item") == "poudre_blanche" for x in log)
+
+
+def test_accuracy_is_mostly_85_or_more():
+    rng = random.Random(4)
+    moves = [R.roll_attack(rng, boost=False) for _ in range(3000)]
+    plain = [m["acc"] for m in moves if not m.get("effect") and m["power"] < R.STRONG_POWER]
+    assert sum(a >= 85 for a in plain) / len(plain) > 0.75  # les attaques simples
+    assert sum(m["acc"] >= 85 for m in moves) / len(moves) > 0.6  # puissance et effets coûtent de la précision
+    assert min(m["acc"] for m in moves) >= R.ACC_MIN - R.EFFECT_ACC
+
+
+def test_potions_replace_an_attack_once_per_round(pool):
+    team = next(iter(pool["teams"]))
+    run = sim.Run("potion", kaizo.make_state(pool, team, "potion", 2026))
+    kaizo.enter_stage(run)
+    assert run.state["me"]["potions"] == {"potion": 2}
+    kaizo.start_match(run)
+    manche = run.state["match"]["manche"]
+    with pytest.raises(kaizo.GameError):
+        kaizo.play(run, 0, potion="potion")  # PV pleins
+    manche["hp"][0] = 1
+    match = kaizo.play(run, 0, potion="potion")
+    if match is run.state.get("match") and match and match["manche"] is manche:
+        assert any(line.get("event") == "soin" for line in match["log"])
+        assert run.state["me"]["potions"] == {"potion": 1}
+        manche["hp"][0] = max(1, manche["hp"][0] - 5)
+        if manche["hp"][0] < manche["max"][0]:
+            with pytest.raises(kaizo.GameError):
+                kaizo.play(run, 0, potion="potion")  # une par manche
+    with pytest.raises(kaizo.GameError):
+        kaizo.play(run, 0, potion="potion_rechargeable")  # pas dans le sac
+
+
+def test_every_match_gives_exactly_one_item(pool):
+    team = next(iter(pool["teams"]))
+    state = sim.play_year(pool, team, "butin")
+    found = sum(bool(h.get("item")) + bool(h.get("held")) + bool(h.get("potion")) for h in state["history"])
+    assert found == len(state["history"])
+
+
+def test_moves_are_learned_at_irregular_levels(pool):
+    rng = random.Random(6)
+    moves = R.roll_moveset(rng)
+    learnset = R.roll_learnset(rng, 5, moves)
+    gaps = [b["level"] - a["level"] for a, b in zip([{"level": 5}] + learnset, learnset)]
+    assert all(2 <= g <= 5 for g in gaps) and len(set(gaps)) > 1
+    assert len({x["move"]["name"] for x in learnset} | {m["name"] for m in moves}) == len(learnset) + 4
+    team = next(iter(pool["teams"]))
+    state = kaizo.make_state(pool, team, "apprendre", 2026)
+    first = state["me"]["learnset"][0]
+    assert kaizo.learn_moves(state, first["level"] - 1) is None and state["me"]["offer"] is None
+    offered = kaizo.learn_moves(state, state["me"]["learnset"][2]["level"])
+    assert offered and state["me"]["offer"] and len(state["me"]["offers"]) >= 1
+    run = sim.Run("apprendre", state)
+    waiting = len(state["me"]["offers"])
+    kaizo.answer_offer(run, 0)
+    assert len(state["me"]["offers"]) == waiting - 1 and state["me"]["offer"]  # la suivante
+    # Les adversaires apprennent aussi : leurs attaques changent avec le niveau.
+    rival = next(t for k, t in state["world"]["teams"].items() if k != state["team"])
+    assert len(kaizo.moves_at(rival, 5)) == 4
+    assert kaizo.moves_at(rival, 100) != kaizo.moves_at(rival, 5)
+
+
+def test_old_runs_are_migrated(pool):
+    team = next(iter(pool["teams"]))
+    state = kaizo.make_state(pool, team, "ancienne", 2026)
+    for t in state["world"]["teams"].values():
+        t.pop("identity"), t.pop("learnset")
+        t["talent"] = "bunker"
+    for key in ("identity", "learnset", "learned", "offers", "potions"):
+        state["me"].pop(key)
+    state["me"]["talent"] = "verre"
+    state.pop("version"), state.pop("patch")
+    assert kaizo.migrate(state)
+    assert state["me"]["identity"] in R.IDENTITIES and state["me"]["talent"] in R.TALENTS
+    assert state["me"]["learnset"] and state["me"]["potions"]
+    assert all(t["talent"] in R.TALENTS and t["identity"] for t in state["world"]["teams"].values())
+    assert not kaizo.migrate(state)
+
+
+def test_the_wiki(client, db):
+    page = client.get("/kaizo/wiki/")
+    assert page.status_code == 200
+    text = page.content.decode()
+    for needle in ("Identités de jeu", "Restes", "Potion de vie", "Rage de vaincre", "Brûlure", "Malade",
+                   "Teamfight", "Super efficace contre"):
+        assert needle in text
+
+
+def test_an_empty_mercato_does_not_block_the_year(client, django_user_model, pool):
+    user = django_user_model.objects.create_user("mercato-vide", password="x")
+    client.force_login(user)
+    team = next(iter(pool["teams"]))
+    state = kaizo.make_state(pool, team, "mercato-vide", 2026)
+    state["stage"] = 3
+    state["mercato"] = []
+    KaizoRun.objects.create(user=user, team_name="X", seed="mercato-vide", state=state)
+    page = client.get("/kaizo/").content.decode()
+    assert "Split suivant" in page and "Aucun agent libre" in page

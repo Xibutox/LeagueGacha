@@ -57,8 +57,18 @@ def play_year(pool, team_id, seed):
         guard += 1
         st = run.state
         if st.get("match"):
-            me = kaizo.my_side(st, st["match"]["me_events"])
-            move = R.choose_attack(random.Random(guard), me, st["match"]["opp_side"], st["match"]["phase"], 0.1)
+            match = st["match"]
+            manche = match["manche"]
+            ratio = manche["hp"][0] / manche["max"][0]
+            potions = st["me"].get("potions") or {}
+            if ratio < 0.35 and potions and not (manche.get("potion_used") or [False])[0]:
+                # La plus grosse potion du sac, une fois par manche.
+                best = max(potions, key=lambda p: R.POTIONS[p]["heal"])
+                kaizo.play(run, 0, potion=best)
+                continue
+            me = dict(kaizo.my_side(st, match["me_events"]), stages=(manche.get("stages") or [{}, {}])[0])
+            opp = dict(match["opp_side"], stages=(manche.get("stages") or [{}, {}])[1])
+            move = R.choose_attack(random.Random(guard), me, opp, match["phase"], 0.1, hp_ratio=ratio)
             kaizo.play(run, move)
         elif st.get("mercato"):
             affordable = [i for i, o in enumerate(st["mercato"]) if o["price"] <= st["me"]["money"]]
@@ -68,7 +78,12 @@ def play_year(pool, team_id, seed):
             else:
                 kaizo.continue_run(run)
         elif st["me"].get("offer"):
-            kaizo.answer_offer(run, None)
+            # Garder les 4 meilleures (3 attaques qui frappent fort et un boost).
+            me = st["me"]
+            offer = me["offer"]
+            picked = kaizo.moves_at({"moves": me["moves"] + [offer], "type": me["type"], "learnset": []}, 0)
+            out = [i for i, m in enumerate(me["moves"]) if m not in picked]
+            kaizo.answer_offer(run, out[0] if offer in picked and out else None)
         elif st.get("result") or not kaizo.next_match(st):
             # Tenir le premier bon objet trouvé (Restes, Ceinture Pro…), sans
             # jouer les objets à double tranchant ni les objets piégés.
