@@ -169,7 +169,7 @@ class TestEveryPage(PageSweep):
         "cards:fantasy_save": (405,),
         # Kaizo : les actions sont en POST ; le combat renvoie au hub sans match.
         **{f"cards:kaizo_{n}": (405,) for n in ("new", "reset", "give_up", "match", "continue", "equip",
-                                               "offer", "mercato", "attack", "note")},
+                                               "offer", "mercato", "attack", "note", "hold")},
         "cards:kaizo_combat": (200, 302),
     }
 

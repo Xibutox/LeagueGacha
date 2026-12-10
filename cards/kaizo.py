@@ -53,6 +53,10 @@ MAX_REGULAR = 11
 POINTS = {"regular": 1, "playoffs": 2, "intl": 3}
 MONEY_BASE = {"regular": 300, "playoffs": 500, "intl": 800}
 ITEM_CHANCE = {True: 0.40, False: 0.15}
+#: Les objets tenus d'équipe (kaizo_rules.HELD) trouvés après un match.
+HELD_CHANCE = {True: 0.30, False: 0.15}
+#: Les adversaires de haut niveau en tiennent un aux internationaux et en finale.
+OPP_HELD_CHANCE = 0.5
 #: Échelle de prix du mercato : base 100 → 5 000, base 200 → 20 000.
 PRICE_FACTOR = 50
 MERCATO_OFFERS = 4
@@ -292,7 +296,7 @@ def my_side(state: dict, events: dict | None = None) -> dict:
         if m.get("item"):
             items[role] = m["item"]
     return {"members": members, "items": items, "events": events or {}, "talent": me["talent"],
-            "type": me["type"], "moves": me["moves"]}
+            "type": me["type"], "moves": me["moves"], "held": me.get("held") or ""}
 
 
 def stage_progress(state: dict) -> tuple[int, int]:
@@ -323,7 +327,7 @@ def level_step(state: dict) -> float:
 
 
 def opp_side(state: dict, team_key: str, level: float, rng: random.Random, items: list | None = None,
-             events: dict | None = None) -> dict:
+             events: dict | None = None, held: str = "") -> dict:
     team = state["world"]["teams"][team_key]
     bonus = 3 if team["tier"] == "top" else 0
     members = {}
@@ -335,7 +339,7 @@ def opp_side(state: dict, team_key: str, level: float, rng: random.Random, items
         role = R.ROLE_OF[item["stat"]]
         item_map.setdefault(role, item)
     return {"members": members, "items": item_map, "events": events or {}, "talent": team["talent"],
-            "type": team["type"], "moves": team["moves"]}
+            "type": team["type"], "moves": team["moves"], "held": held}
 
 
 def quick_side(state: dict, team_key: str, level: float) -> dict:
@@ -547,6 +551,17 @@ def next_match(state: dict) -> dict | None:
     return state["plan"][state["pos"]]
 
 
+def opp_held(state: dict, planned: dict, rng: random.Random) -> str:
+    """L'objet tenu de l'adversaire, caché : seules les équipes de haut
+    niveau en ont, aux internationaux et en finale, et jamais un mauvais."""
+    team = state["world"]["teams"][planned["opp"]]
+    if team["tier"] != "top" or not (planned.get("final") or current_stage(state)[0] == "intl"):
+        return ""
+    if rng.random() >= OPP_HELD_CHANCE:
+        return ""
+    return rng.choice([k for k, v in R.HELD.items() if v["kind"] != "mauvais"])
+
+
 def opp_items(state: dict, planned: dict, rng: random.Random) -> list[dict]:
     """Les objets de l'adversaire : les équipes de haut niveau en ont 1 ou 2,
     et 6 en finale ; les autres en ont aux internationaux seulement."""
@@ -579,7 +594,7 @@ def start_match(run: KaizoRun) -> dict:
     level = opponent_level(state)
     events_me, events_opp = R.roll_events(rng), R.roll_events(rng)
     items = opp_items(state, planned, rng)
-    opp = opp_side(state, planned["opp"], level, rng, items, events_opp)
+    opp = opp_side(state, planned["opp"], level, rng, items, events_opp, opp_held(state, planned, rng))
     me = my_side(state, events_me)
     phase = phase_of(stage)
     state["match"] = {
@@ -603,6 +618,8 @@ def play(run: KaizoRun, move: int) -> dict:
     opp = match["opp_side"]
     manche = match["manche"]
     log = R.play_turn(rng, manche, me, opp, move, match["phase"])
+    if any(line.get("event") == "objet" and line["who"] == "opp" for line in log):
+        match["opp_held_seen"] = True
     match["log_max"] = list(manche["max"])
     state["last_turn"] = {"log": log, "max": list(manche["max"])}
     if manche["turn"] >= 60 and min(manche["hp"]) > 0:  # garde-fou : le plus de PV restants gagne
@@ -639,6 +656,14 @@ def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
     if rng.random() < ITEM_CHANCE[won]:
         item = R.roll_item(rng, 1 + state["stage"] / len(YEAR))
         me["items"].append(item)
+    # Un objet tenu d'équipe, parfois : on n'en trouve pas deux fois le même.
+    found = None
+    bag = me.setdefault("bag", [])
+    if rng.random() < HELD_CHANCE[won]:
+        left = [k for k in R.HELD if k not in bag]
+        if left:
+            found = rng.choice(left)
+            bag.append(found)
     # Expérience : de quoi suivre la courbe des adversaires en gagnant.
     now = opponent_level(state)
     step = max(0.5, level_step(state))
@@ -660,7 +685,7 @@ def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
     state["history"].append({"stage": state["stage"], "opp": match["opp"], "won": won, "wins": match["wins"],
                              "phase": phase, "points": points})
     state["result"] = {"kind": "match", "won": won, "wins": match["wins"], "opp": opp["name"], "points": points,
-                       "money": money, "item": item, "evolutions": gained, "offer": offer,
+                       "money": money, "item": item, "held": found, "evolutions": gained, "offer": offer,
                        "level": level, "level_before": before_level}
     state["match"] = None
     advance_after_match(state, won, rng)
@@ -839,6 +864,38 @@ def equip(run: KaizoRun, index: int, role: str) -> None:
     if me["members"][role].get("item"):
         me["items"].append(me["members"][role]["item"])
     me["members"][role]["item"] = item
+
+
+#: La version de Data Dragon pour les icônes, si la Faille n'a rien importé.
+DDRAGON_FALLBACK = "16.24.1"
+
+
+def held_catalog() -> dict:
+    """Les objets tenus, avec l'URL de l'icône de leur objet de LoL : la copie
+    locale de la Faille si elle existe, sinon Data Dragon."""
+    from esport.storage import game_storage
+
+    from .models import FailleData
+
+    rows = {row.key: row for row in FailleData.objects.filter(key__in=["items", "images"])}
+    version = getattr(rows.get("items"), "version", "") or DDRAGON_FALLBACK
+    images = getattr(rows.get("images"), "data", None) or {}
+    out = {}
+    for key, item in R.HELD.items():
+        local = images.get(f"item:{item['lol']}")
+        out[key] = {**item, "id": key, "icon": game_storage().url(local) if local else
+                    f"https://ddragon.leagueoflegends.com/cdn/{version}/img/item/{item['lol']}.png"}
+    return out
+
+
+def hold(run: KaizoRun, item: str) -> None:
+    """L'objet tenu par l'équipe (un parmi ceux trouvés), ou aucun."""
+    me = run.state["me"]
+    if run.state.get("match"):
+        raise GameError("Pas pendant un combat.")
+    if item and item not in me.get("bag", []):
+        raise GameError("Tu n'as pas cet objet.")
+    me["held"] = item or ""
 
 
 def answer_offer(run: KaizoRun, replace: int | None) -> None:

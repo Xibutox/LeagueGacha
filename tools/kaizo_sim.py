@@ -70,6 +70,11 @@ def play_year(pool, team_id, seed):
         elif st["me"].get("offer"):
             kaizo.answer_offer(run, None)
         elif st.get("result") or not kaizo.next_match(st):
+            # Tenir le premier bon objet trouvé (Restes, Ceinture Pro…), sans
+            # jouer les objets à double tranchant ni les objets piégés.
+            good = [k for k in st["me"].get("bag", []) if R.HELD[k]["kind"] == "bon"]
+            if good and not st["me"].get("held"):
+                kaizo.hold(run, good[0])
             kaizo.continue_run(run)
         else:
             kaizo.start_match(run)

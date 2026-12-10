@@ -7,6 +7,7 @@
     <h2 id="kz-me-panel-title">Ton équipe</h2>
     <p class="kz-panel-tags"><span class="kz-type" id="kz-me-ptype"></span> <b id="kz-me-talent"></b></p>
     <p class="muted small" id="kz-me-talent-help"></p>
+    <div class="kz-panel-held" id="kz-me-held"></div>
     <table class="kz-panel-table">
       <thead><tr><th scope="col">Poste</th><th scope="col">Stat</th><th scope="col" class="num">Niv.</th><th scope="col" class="num">Valeur</th></tr></thead>
       <tbody id="kz-me-sheet"></tbody>
@@ -37,6 +38,7 @@
     </div>
   </div>
 
+  <div class="kz-side-col">
   <aside class="kz-panel is-opp" aria-labelledby="kz-opp-panel-title">
     <h2 id="kz-opp-panel-title">Adversaire</h2>
     <p class="kz-panel-tags"><span class="kz-type" id="kz-opp-ptype"></span> <span class="muted">niveau <b id="kz-opp-plevel"></b></span></p>
@@ -46,14 +48,21 @@
       <tbody id="kz-opp-sheet"></tbody>
     </table>
     <p class="small" id="kz-opp-items"></p>
+    <div class="kz-panel-held" id="kz-opp-held"></div>
     <div class="kz-team-note">
       <label for="kz-team-note" class="small muted">Note sur l'équipe</label>
       <textarea id="kz-team-note" rows="3" maxlength="{{ note_max }}" placeholder="Ex. : rapide, frappe fort en spécial"></textarea>
       <span class="kz-note-saved" id="kz-note-saved" aria-live="polite"></span>
     </div>
   </aside>
+  <figure class="kz-panel kz-typechart">
+    <figcaption id="kz-typechart-title">Table des types <span class="muted small">— chaque type bat celui vers lequel il pointe (×2) et subit ×0,5 dans l'autre sens</span></figcaption>
+    <div id="kz-typechart"></div>
+    <p class="small" id="kz-typechart-sum"></p>
+  </figure>
+  </div>
 </div>
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo.js' %}?v=35" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo.js' %}?v=38" defer></script>{% endblock %}

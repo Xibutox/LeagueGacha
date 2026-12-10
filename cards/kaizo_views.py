@@ -72,6 +72,12 @@ def kaizo_home(request):
         "round_label": kaizo.ROUND_LABELS.get((planned or {}).get("round"), ""),
         "items": [{**item, "label": R.STAT_LABELS[item["stat"]], "role": R.ROLE_OF[item["stat"]]} for item in me["items"]],
         "result_item_label": R.STAT_LABELS.get(((state.get("result") or {}).get("item") or {}).get("stat"), ""),
+        "role_icons": R.ROLE_ICONS,
+    })
+    held = kaizo.held_catalog()
+    ctx.update({
+        "held": held.get(me.get("held") or ""), "bag": [held[k] for k in me.get("bag", []) if k in held],
+        "result_held": held.get((state.get("result") or {}).get("held") or ""),
     })
     return render(request, "cards/kaizo.html", ctx)
 
@@ -128,6 +134,12 @@ def kaizo_equip(request, run):
 
 
 @_action
+def kaizo_hold(request, run):
+    kaizo.hold(run, request.POST.get("held", ""))
+    return redirect("cards:kaizo")
+
+
+@_action
 def kaizo_offer(request, run):
     raw = request.POST.get("replace", "")
     kaizo.answer_offer(run, int(raw) if raw.isdigit() else None)
@@ -171,7 +183,10 @@ def battle_payload(run: KaizoRun) -> dict:
     state = run.state
     match = state.get("match")
     me = state["me"]
-    out = {"score": state["score"], "result": state.get("result"), "effects": R.EFFECTS}
+    catalog = kaizo.held_catalog()
+    out = {"score": state["score"], "result": state.get("result"), "effects": R.EFFECTS,
+           "held_items": {k: {"name": v["name"], "icon": v["icon"], "text": v["text"]} for k, v in catalog.items()},
+           "role_icons": R.ROLE_ICONS, "types": R.TYPES}
     if not match:
         last = state.get("last_turn") or {}
         out["log"] = _log_lines(last.get("log", []), last.get("max", [1, 1]))
@@ -196,13 +211,15 @@ def battle_payload(run: KaizoRun) -> dict:
                "talent_help": R.TALENTS[me["talent"]]["text"],
                "level": round(kaizo.team_level_of(state)), "hp": manche["hp"][0], "max": manche["max"][0],
                "moves": me["moves"], "events": match["me_events"], "status": _status_of(manche, 0),
-               "sheet": sheet},
+               "sheet": sheet, "held": me.get("held") or "", "lock": (manche.get("lock") or [None, None])[0]},
         "opp": {"name": opp_team["name"], "short": opp_team["short"], "logo": logos.get(match["opp"], ""),
                 "type": opp_team["type"], "level": round(R.team_level(match["opp_side"])),
                 "hp_pct": round(100 * manche["hp"][1] / manche["max"][1], 1),
                 "items": len(match["opp_side"]["items"]), "events": match["opp_side"]["events"],
                 "status": _status_of(manche, 1), "roster": roster, "key": match["opp"], "note": scout["note"],
-                "record": [scout["wins"], scout["losses"]]},
+                "record": [scout["wins"], scout["losses"]],
+                "held": match["opp_side"].get("held", "") if match.get("opp_held_seen") else "",
+                "held_hidden": bool(match["opp_side"].get("held")) and not match.get("opp_held_seen")},
         "wins": match["wins"], "bo": match["bo"], "manche_over": match.get("manche_over"),
         "round": kaizo.ROUND_LABELS.get(match.get("round") or "", ""), "phase": match["phase"],
     })

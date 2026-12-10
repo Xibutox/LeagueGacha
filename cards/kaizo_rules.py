@@ -25,6 +25,14 @@ MEMBERS = ["Top", "Jungle", "Mid", "Bot", "Support", "Coach"]
 BASE_MIN, BASE_MAX = 10, 200
 MAX_LEVEL = 100
 
+#: Les icônes des postes, celles du client de LoL (Community Dragon) ; le
+#: coach prend l'icône « tous les postes ».
+ROLE_ICON_URL = ("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-clash/global/default/assets/images/"
+                 "position-selector/positions/icon-position-{}.png")
+ROLE_ICONS = {role: ROLE_ICON_URL.format(key) for role, key in
+              {"Top": "top", "Jungle": "jungle", "Mid": "middle", "Bot": "bottom", "Support": "utility",
+               "Coach": "fill"}.items()}
+
 
 def base_from_rank(rank: int, count: int) -> int:
     """Le rang d'un joueur parmi ceux de son poste (0 = le meilleur) donne
@@ -244,6 +252,59 @@ def roll_events(rng: random.Random) -> dict:
 
 
 # --------------------------------------------------------------------- Combat
+# --------------------------------------------------------------------- Objets tenus
+#: Les objets tenus par l'équipe, à la Pokémon (un seul à la fois), avec
+#: l'icône d'un objet de LoL. Certains sont bons partout, la plupart
+#: seulement dans certaines situations, et quelques-uns sont mauvais.
+#: kind : "bon", "risque" (un prix à payer) ou "mauvais".
+HELD = {
+    "bandeau_choix": {"name": "Bandeau Choix", "lol": "3031", "kind": "risque",
+                      "text": "Attaque ×1,5, mais bloqué sur la première attaque choisie dans la manche."},
+    "lunettes_choix": {"name": "Lunettes Choix", "lol": "3089", "kind": "risque",
+                       "text": "Attaque spéciale ×1,5, mais bloqué sur la première attaque choisie dans la manche."},
+    "mouchoir_choix": {"name": "Mouchoir Choix", "lol": "3009", "kind": "risque",
+                       "text": "Vitesse ×1,5, mais bloqué sur la première attaque choisie dans la manche."},
+    "restes": {"name": "Restes", "lol": "3083", "kind": "bon", "text": "Récupère 1/16 des PV max à chaque tour."},
+    "orbe_vie": {"name": "Orbe Vie", "lol": "1082", "kind": "risque",
+                 "text": "Dégâts ×1,3, mais perd 1/10 des PV max après chaque attaque réussie."},
+    "ceinture_force": {"name": "Ceinture Force", "lol": "3157", "kind": "bon",
+                       "text": "À PV pleins, survit à un coup fatal avec 1 PV (une fois par manche)."},
+    "casque_brut": {"name": "Casque Brut", "lol": "3075", "kind": "bon",
+                    "text": "L'adversaire perd 1/6 de ses PV max quand il touche avec une attaque physique."},
+    "ceinture_pro": {"name": "Ceinture Pro", "lol": "3036", "kind": "bon",
+                     "text": "Les coups super efficaces font ×1,2 dégâts."},
+    "grelot_coque": {"name": "Grelot Coque", "lol": "3072", "kind": "bon",
+                     "text": "Récupère 1/8 des dégâts infligés."},
+    "baie_sitrus": {"name": "Baie Sitrus", "lol": "2003", "kind": "bon",
+                    "text": "Sous la moitié des PV, récupère 1/4 des PV max (une fois par manche)."},
+    "baie_prine": {"name": "Baie Prine", "lol": "3140", "kind": "bon",
+                   "text": "Soigne le premier statut ou la confusion subi (une fois par manche)."},
+    "vive_griffe": {"name": "Vive Griffe", "lol": "3142", "kind": "bon",
+                    "text": "Une chance sur 5 d'attaquer en premier, quelle que soit la vitesse."},
+    "lentille_zoom": {"name": "Lentille Zoom", "lol": "2055", "kind": "risque",
+                      "text": "Précision ×1,2 quand on attaque en second. Pour les équipes lentes."},
+    "vulne_assurance": {"name": "Vulné-Assurance", "lol": "3053", "kind": "risque",
+                        "text": "Touchée par un coup super efficace : Attaque et Attaque spéciale ×2 jusqu'à "
+                                "la fin de la manche (une fois)."},
+    "balle_fer": {"name": "Balle Fer", "lol": "3084", "kind": "mauvais", "text": "Vitesse ×0,5."},
+    "ralentiqueue": {"name": "Ralentiqueue", "lol": "3116", "kind": "mauvais",
+                     "text": "Attaque toujours en dernier. Utile seulement avec la Lentille Zoom… qu'on ne peut "
+                             "pas tenir en même temps."},
+    "piquants": {"name": "Piquants", "lol": "3076", "kind": "mauvais", "text": "Perd 1/8 des PV max à chaque tour."},
+    "orbe_toxique": {"name": "Orbe Toxique", "lol": "6653", "kind": "mauvais",
+                     "text": "Empoisonne l'équipe à la fin du premier tour. Mais une équipe empoisonnée ne peut "
+                             "plus être endormie, gelée ou paralysée."},
+    "orbe_flamme": {"name": "Orbe Flamme", "lol": "3068", "kind": "mauvais",
+                    "text": "Brûle l'équipe à la fin du premier tour (attaques physiques ×0,5). Protège du "
+                            "sommeil, du gel et de la paralysie : à tenter avec une équipe spéciale."},
+}
+CHOICE = {"bandeau_choix": "atk", "lunettes_choix": "spa", "mouchoir_choix": "spe"}
+
+
+def held(side: dict) -> str:
+    return side.get("held") or ""
+
+
 CRIT_CHANCE = 0.06
 CRIT_MULT = 1.5
 STAB = 1.5
@@ -267,6 +328,14 @@ def battle_stats(side: dict, phase: str, hp_ratio: float = 1.0, lost_manche: boo
         if event:
             value *= 1 + event[1] / 100
         out[stat] = max(1, value * talent[stat])
+    item = held(side)
+    if item in CHOICE:
+        out[CHOICE[item]] *= 1.5
+    elif item == "balle_fer":
+        out["spe"] *= 0.5
+    if side.get("boosted"):  # Vulné-Assurance déclenchée
+        out["atk"] *= 2
+        out["spa"] *= 2
     return out
 
 
@@ -281,6 +350,8 @@ def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase
     a_stats = battle_stats(attacker, phase, hp_ratio, lost_manche)
     d_stats = battle_stats(defender, phase, 1.0, defender.get("lost_manche", False))
     acc = move["acc"] + (10 if attacker.get("talent") == "sniper" else 0)
+    if held(attacker) == "lentille_zoom" and attacker.get("second"):
+        acc *= 1.2
     if rng.random() * 100 >= acc:
         return {"hit": False, "dmg": 0, "crit": False, "eff": 1.0, "stab": False}
     physical = move["cat"] == "physique"
@@ -298,6 +369,10 @@ def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase
         value *= 1.3
     if physical and attacker.get("status") == "brulure":
         value *= 0.5
+    if held(attacker) == "orbe_vie":
+        value *= 1.3
+    if held(attacker) == "ceinture_pro" and eff > 1:
+        value *= 1.2
     return {"hit": True, "dmg": max(1, int(value)), "crit": crit, "eff": eff, "stab": stab}
 
 
@@ -389,6 +464,26 @@ def _inflict(rng: random.Random, manche: dict, move: dict, target: int) -> str |
     return effect
 
 
+def _used(manche: dict) -> list:
+    return manche.setdefault("used", [[], []])
+
+
+def _held_event(i: int, item: str, text: str, **extra) -> dict:
+    return {"who": "me" if i == 0 else "opp", "event": "objet", "item": item, "text": text, **extra}
+
+
+def _heal(manche: dict, i: int, amount: int) -> int:
+    amount = max(0, min(amount, manche["max"][i] - manche["hp"][i]))
+    manche["hp"][i] += amount
+    return amount
+
+
+def _hurt(manche: dict, i: int, amount: int) -> int:
+    amount = max(1, amount)
+    manche["hp"][i] = max(0, manche["hp"][i] - amount)
+    return amount
+
+
 def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: int, phase: str) -> list[dict]:
     """Un tour : les deux équipes attaquent, la plus rapide d'abord (égalité :
     pile ou face), puis le poison et la brûlure. manche : {"hp": [moi,
@@ -396,18 +491,39 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
     "confusion"}. Renvoie le journal : une ligne par attaque ou par
     événement, avec les PV après coup."""
     status = _status(manche)
-    sides = [dict(me, status=status[0]), dict(opp, status=status[1])]
-    opp_move = choose_attack(rng, sides[1], sides[0], phase)
-    speed_me, speed_opp = _speed(me, phase, manche, 0), _speed(opp, phase, manche, 1)
-    order = [0, 1] if speed_me > speed_opp or (speed_me == speed_opp and rng.random() < 0.5) else [1, 0]
-    moves = [me["moves"][my_move], opp["moves"][opp_move]]
+    used = _used(manche)
+    lock = manche.setdefault("lock", [None, None])
+    boosted = manche.setdefault("boosted", [False, False])
+    sides = [dict(me, status=status[0], boosted=boosted[0]), dict(opp, status=status[1], boosted=boosted[1])]
+    # Les objets Choix bloquent sur la première attaque de la manche.
+    if lock[0] is not None:
+        my_move = lock[0]
+    opp_move = lock[1] if lock[1] is not None else choose_attack(rng, sides[1], sides[0], phase)
+    for i, move in ((0, my_move), (1, opp_move)):
+        if held(sides[i]) in CHOICE and lock[i] is None:
+            lock[i] = move
     log = []
 
     def note(line):
         line["hp"] = list(manche["hp"])
         log.append(line)
 
-    for who in order:
+    # L'ordre : la vitesse, sauf Vive Griffe (une chance sur 5) et Ralentiqueue.
+    priority = [0, 0]
+    for i in (0, 1):
+        if held(sides[i]) == "vive_griffe" and rng.random() < 0.2:
+            priority[i] = 1
+            note(_held_event(i, "vive_griffe", "attaque en premier grâce à sa Vive Griffe !"))
+        elif held(sides[i]) == "ralentiqueue":
+            priority[i] = -1
+    speed_me, speed_opp = _speed(sides[0], phase, manche, 0), _speed(sides[1], phase, manche, 1)
+    if priority[0] != priority[1]:
+        order = [0, 1] if priority[0] > priority[1] else [1, 0]
+    else:
+        order = [0, 1] if speed_me > speed_opp or (speed_me == speed_opp and rng.random() < 0.5) else [1, 0]
+    moves = [me["moves"][my_move], opp["moves"][opp_move]]
+
+    for position, who in enumerate(order):
         target = 1 - who
         name = "me" if who == 0 else "opp"
         if manche["hp"][who] <= 0 or manche["hp"][target] <= 0:
@@ -418,23 +534,82 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
             line["hp"] = list(manche["hp"])
         if not acts:
             continue
-        attacker = dict(sides[who], lost_manche=manche["lost"][who], status=status[who])
-        defender = dict(sides[target], lost_manche=manche["lost"][target], status=status[target])
+        attacker = dict(sides[who], lost_manche=manche["lost"][who], status=status[who], boosted=boosted[who],
+                        second=position == 1)
+        defender = dict(sides[target], lost_manche=manche["lost"][target], status=status[target],
+                        boosted=boosted[target])
         result = damage(rng, attacker, defender, moves[who], phase, first_strike=not manche["first"][who],
                         hp_ratio=manche["hp"][who] / manche["max"][who], lost_manche=manche["lost"][who])
         manche["first"][who] = True
-        manche["hp"][target] = max(0, manche["hp"][target] - result["dmg"])
+        after = []  # les objets déclenchés par ce coup, écrits après lui
+        dmg = result["dmg"]
+        if (dmg >= manche["hp"][target] and manche["hp"][target] == manche["max"][target]
+                and held(sides[target]) == "ceinture_force" and "ceinture_force" not in used[target]):
+            dmg = manche["hp"][target] - 1
+            used[target].append("ceinture_force")
+            after.append(_held_event(target, "ceinture_force", "tient bon avec 1 PV grâce à sa Ceinture Force !"))
+        result["dmg"] = dmg
+        manche["hp"][target] = max(0, manche["hp"][target] - dmg)
         inflicted = _inflict(rng, manche, moves[who], target) if result["hit"] else None
+        if inflicted and held(sides[target]) == "baie_prine" and "baie_prine" not in used[target]:
+            used[target].append("baie_prine")
+            if inflicted == "confusion":
+                manche["confusion"][target] = 0
+            else:
+                status[target] = None
+            after.append(_held_event(target, "baie_prine", "mange sa Baie Prine et se soigne !"))
         note({"who": name, "move": moves[who]["name"], "type": moves[who]["type"], **result,
               **({"inflict": inflicted} if inflicted else {})})
-    # Fin du tour : poison et brûlure.
+        if result["hit"]:
+            if held(sides[who]) == "grelot_coque" and dmg > 0 and manche["hp"][who] > 0:
+                healed = _heal(manche, who, max(1, dmg // 8))
+                if healed:
+                    after.append(_held_event(who, "grelot_coque", f"récupère {healed} PV grâce au Grelot Coque.",
+                                             heal=healed))
+            if held(sides[who]) == "orbe_vie":
+                lost = _hurt(manche, who, manche["max"][who] // 10)
+                after.append(_held_event(who, "orbe_vie", f"perd {lost} PV à cause de l'Orbe Vie.", dmg=lost))
+            if held(sides[target]) == "casque_brut" and moves[who]["cat"] == "physique":
+                lost = _hurt(manche, who, manche["max"][who] // 6)
+                after.append(_held_event(target, "casque_brut",
+                                         f"blesse l'attaquant avec son Casque Brut ({lost} PV).", dmg=lost,
+                                         victim="me" if who == 0 else "opp"))
+            if (result["eff"] > 1 and manche["hp"][target] > 0 and held(sides[target]) == "vulne_assurance"
+                    and "vulne_assurance" not in used[target]):
+                used[target].append("vulne_assurance")
+                boosted[target] = True
+                sides[target]["boosted"] = True
+                after.append(_held_event(target, "vulne_assurance",
+                                         "déclenche sa Vulné-Assurance : Attaque et Attaque spéciale ×2 !"))
+            if (0 < manche["hp"][target] <= manche["max"][target] // 2 and held(sides[target]) == "baie_sitrus"
+                    and "baie_sitrus" not in used[target]):
+                used[target].append("baie_sitrus")
+                healed = _heal(manche, target, manche["max"][target] // 4)
+                after.append(_held_event(target, "baie_sitrus", f"mange sa Baie Sitrus : +{healed} PV.",
+                                         heal=healed))
+        for line in after:
+            note(line)
+    # Fin du tour : poison, brûlure et objets.
     for i in (0, 1):
         if manche["hp"][i] <= 0 or manche["hp"][1 - i] <= 0:
             continue
+        who = "me" if i == 0 else "opp"
         if status[i] in ("poison", "brulure"):
             dmg = max(1, manche["max"][i] // (8 if status[i] == "poison" else 16))
             manche["hp"][i] = max(0, manche["hp"][i] - dmg)
-            note({"who": "me" if i == 0 else "opp", "event": status[i], "dmg": dmg})
+            note({"who": who, "event": status[i], "dmg": dmg})
+        item = held(sides[i])
+        if item == "restes" and manche["hp"][i] > 0:
+            healed = _heal(manche, i, max(1, manche["max"][i] // 16))
+            if healed:
+                note(_held_event(i, "restes", f"récupère {healed} PV grâce aux Restes.", heal=healed))
+        elif item == "piquants" and manche["hp"][i] > 0:
+            lost = _hurt(manche, i, manche["max"][i] // 8)
+            note(_held_event(i, "piquants", f"se blesse sur ses Piquants ({lost} PV).", dmg=lost))
+        elif item in ("orbe_toxique", "orbe_flamme") and manche["turn"] == 0 and not status[i]:
+            status[i] = "poison" if item == "orbe_toxique" else "brulure"
+            note(_held_event(i, item, ("est empoisonnée par son Orbe Toxique." if item == "orbe_toxique"
+                                       else "est brûlée par son Orbe Flamme."), inflict=status[i]))
     manche["turn"] += 1
     return log
 
@@ -442,7 +617,8 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
 def new_manche(me: dict, opp: dict, phase: str, lost=(False, False)) -> dict:
     hp = [max_hp(me, phase), max_hp(opp, phase)]
     return {"hp": list(hp), "max": list(hp), "turn": 0, "first": [False, False], "lost": list(lost),
-            "status": [None, None], "sleep": [0, 0], "confusion": [0, 0]}
+            "status": [None, None], "sleep": [0, 0], "confusion": [0, 0], "used": [[], []],
+            "lock": [None, None], "boosted": [False, False]}
 
 
 def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed: int, max_turns: int = 60) -> bool:

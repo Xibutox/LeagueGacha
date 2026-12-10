@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static game %}
 {% block title %}Kaizo — LeagueGacha{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -57,6 +57,7 @@
         {% if result.points %}<li>+{{ result.points }} point{{ result.points|pluralize }}</li>{% endif %}
         <li>+{{ result.money }} $</li>
         {% if result.item %}<li>Objet : {{ result.item.name }} (+{{ result.item.pct }} % {{ result_item_label }})</li>{% endif %}
+        {% if result_held %}<li class="kz-found"><img src="{{ result_held.icon }}" alt="" width="24" height="24"> Objet tenu trouvé : <b>{{ result_held.name }}</b> <span class="muted small">{{ result_held.text }}</span></li>{% endif %}
         {% for e in result.evolutions %}<li class="kz-evo">{{ e.from }} évolue en {{ e.to }} !</li>{% endfor %}
         {% if result.offer %}<li>Nouvelle attaque disponible : {{ result.offer.name }}</li>{% endif %}
       </ul>
@@ -69,10 +70,8 @@
 
   {% if me.offer %}
   <section class="panel kz-offer">
-    <h3>Nouvelle attaque : {{ me.offer.name }}</h3>
-    <p><span class="kz-type" data-type="{{ me.offer.type }}">{{ me.offer.type }}</span>
-      {{ me.offer.cat }} · puissance {{ me.offer.power }} · précision {{ me.offer.acc }} %{% if me.offer.effect %}
-      · <span class="kz-effect" data-effect="{{ me.offer.effect }}">{{ me.offer.effect_name }} {{ me.offer.chance }} %</span>{% endif %}</p>
+    <h3>Nouvelle attaque</h3>
+    <div class="kz-offer-card">{% include "cards/_kaizo_move.html" with m=me.offer team_type=me.type %}</div>
     <form method="post" action="{% url 'cards:kaizo_offer' %}" class="kz-inline">{% csrf_token %}
       <label for="kz-replace">Remplacer</label>
       <select name="replace" id="kz-replace">
@@ -122,7 +121,7 @@
     <ul class="kz-notes">
       {% for row in scout.roster %}
       <li class="kz-note-row{% if row.mark == '+' %} is-plus{% elif row.mark == '-' %} is-minus{% endif %}">
-        <span><b>{{ row.role }}</b> {{ row.ign }}</span>
+        <span><span class="kz-role"><img src="{{ role_icons|get:row.role }}" alt="" width="16" height="16"><b>{{ row.role }}</b></span> {{ row.ign }}</span>
         {% if row.id %}
         <form method="post" action="{% url 'cards:kaizo_note' %}" class="kz-marks">{% csrf_token %}
           <input type="hidden" name="member" value="{{ row.id }}">
@@ -152,7 +151,7 @@
       <tbody>
       {% for m in sheet %}
         <tr>
-          <td>{{ m.role }}</td>
+          <td><span class="kz-role"><img src="{{ role_icons|get:m.role }}" alt="" width="16" height="16">{{ m.role }}</span></td>
           <th scope="row">{{ m.ign }} <span class="muted small">{{ m.team }}</span>
             {% if m.evolutions %}<span class="kz-evo-hint" title="Évolue après {{ m.threshold }} victoires">évolue ({{ m.wins }}/?)</span>{% endif %}</th>
           <td>{{ m.stat_label }}</td>
@@ -165,13 +164,30 @@
       </tbody>
     </table>
     <h3>Attaques</h3>
-    <ul class="kz-moves">
-      {% for m in me.moves %}
-        <li><span class="kz-type" data-type="{{ m.type }}">{{ m.type }}</span> <b>{{ m.name }}</b>
-          <span class="muted small">{{ m.cat }} · puissance {{ m.power }} · précision {{ m.acc }} %</span>{% if m.effect %}
-          <span class="kz-effect" data-effect="{{ m.effect }}">{{ m.effect_name }} {{ m.chance }} %</span>{% endif %}</li>
-      {% endfor %}
+    <ul class="kz-move-list">
+      {% for m in me.moves %}<li>{% include "cards/_kaizo_move.html" with team_type=me.type %}</li>{% endfor %}
     </ul>
+    <h3>Objet tenu</h3>
+    {% if held %}
+      <p class="kz-held" title="{{ held.text }}"><img src="{{ held.icon }}" alt="" width="28" height="28"><b>{{ held.name }}</b> <span class="muted small">{{ held.text }}</span></p>
+    {% else %}
+      <p class="muted small">Aucun objet tenu. On en trouve parfois après un match.</p>
+    {% endif %}
+    {% if bag %}
+      <ul class="kz-bag">
+        {% for h in bag %}
+          <li{% if h.id == me.held %} class="is-held"{% endif %}>
+            <img src="{{ h.icon }}" alt="" width="40" height="40">
+            <span><b>{{ h.name }}</b><span class="kz-kind is-{{ h.kind }}">{% if h.kind == "bon" %}bon{% elif h.kind == "risque" %}à double tranchant{% else %}piégé{% endif %}</span></span>
+            <p>{{ h.text }}</p>
+            <form method="post" action="{% url 'cards:kaizo_hold' %}">{% csrf_token %}
+              {% if h.id == me.held %}<input type="hidden" name="held" value=""><button class="btn">Retirer</button>
+              {% else %}<input type="hidden" name="held" value="{{ h.id }}"><button class="btn">Tenir</button>{% endif %}
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
     {% if me.items %}
       <h3>Objets en réserve</h3>
       <ul class="kz-items">
@@ -225,6 +241,7 @@
       <li>Ton équipe démarre avec deux attaques de son type et deux d'autres types.</li>
       <li>Certaines attaques ont un effet secondaire (Poison, Brûlure, Paralysie, Sommeil, Gel, Confusion), en échange de dégâts et de précision en moins. Un seul statut à la fois ; tout s'efface à la manche suivante.</li>
       <li>Ton carnet : un + ou un − sur chaque joueur adverse et une note par équipe, gardés toute l'année pour préparer les revanches.</li>
+      <li>Objets tenus : un seul à la fois pour toute l'équipe, trouvés au hasard après un match. Certains sont bons, beaucoup ne servent que dans certaines situations, et quelques-uns sont piégés. Les grandes équipes en tiennent un aux internationaux et en finale, caché jusqu'à ce qu'il agisse.</li>
       <li>Types en cycle : Agressif bat Macro, Macro bat Mental, Mental bat Mécanique, Mécanique bat Défensif, Défensif bat Agressif (×2 ; ×0,5 dans l'autre sens).</li>
       <li>Même type que ton équipe : ×1,5. Coup critique : ×1,5.</li>
       <li>Saison régulière en Bo3, playoffs et phase finale des internationaux en Bo5.</li>

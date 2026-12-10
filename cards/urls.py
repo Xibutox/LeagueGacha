@@ -51,6 +51,7 @@ urlpatterns = [
     path("kaizo/nouvelle-attaque/", kaizo_views.kaizo_offer, name="kaizo_offer"),
     path("kaizo/mercato/", kaizo_views.kaizo_mercato, name="kaizo_mercato"),
     path("kaizo/carnet/", kaizo_views.kaizo_note, name="kaizo_note"),
+    path("kaizo/objet-tenu/", kaizo_views.kaizo_hold, name="kaizo_hold"),
     path("fantasy/", fantasy_views.fantasy_home, name="fantasy"),
     path("fantasy/<slug:slug>/", fantasy_views.fantasy_page, name="fantasy_comp"),
     path("fantasy/<slug:slug>/equipe/", fantasy_views.fantasy_save, name="fantasy_save"),

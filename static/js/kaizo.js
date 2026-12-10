@@ -41,6 +41,16 @@
   }
 
   // ----------------------------------------------------------------- Rendu
+  function roleTag(role) {
+    var icon = state.role_icons && state.role_icons[role];
+    return el("span", { class: "kz-role" }, [icon ? el("img", { src: icon, alt: "", width: "16", height: "16", loading: "lazy" }) : null, el("b", { text: role })]);
+  }
+  function heldTag(key, hidden) {
+    if (hidden) return el("span", { class: "kz-held is-hidden", title: "Un objet tenu, encore inconnu" }, [el("span", { class: "kz-held-q", text: "?" }), "Objet tenu inconnu"]);
+    var item = key && state.held_items[key];
+    if (!item) return el("span", { class: "kz-held is-none", text: "Aucun objet tenu" });
+    return el("span", { class: "kz-held", title: item.text }, [el("img", { src: item.icon, alt: "", width: "24", height: "24" }), el("b", { text: item.name })]);
+  }
   function renderPanels() {
     var me = state.me, opp = state.opp;
     typeBadge($("kz-me-ptype"), me.type);
@@ -49,28 +59,35 @@
     var body = $("kz-me-sheet");
     body.textContent = "";
     me.sheet.forEach(function (r) {
-      var who = el("td", {}, [el("b", { text: r.role }), el("br"), el("span", { class: "small", text: r.ign })]);
+      var who = el("td", {}, [roleTag(r.role), el("br"), el("span", { class: "small", text: r.ign })]);
       var stat = el("td", { class: "small" }, [r.stat,
         r.item ? el("span", { class: "kz-panel-note", text: r.item }) : null,
         r.event ? el("span", { class: "kz-panel-note " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null]);
       body.appendChild(el("tr", {}, [who, stat, el("td", { class: "num", text: String(r.level) }), el("td", { class: "num", text: String(r.value) })]));
     });
+    var mh = $("kz-me-held");
+    mh.textContent = "";
+    mh.appendChild(heldTag(me.held));
+    if (me.held && state.held_items[me.held]) mh.appendChild(el("span", { class: "muted small", text: state.held_items[me.held].text }));
     typeBadge($("kz-opp-ptype"), opp.type);
     $("kz-opp-plevel").textContent = "~" + opp.level;
     var ob = $("kz-opp-sheet");
     ob.textContent = "";
     opp.roster.forEach(function (r) {
       var who = el("td", { class: "small" }, [r.ign, r.event ? el("span", { class: "kz-panel-note " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null]);
-      var row = el("tr", { class: "kz-mark-row" + markClass(r.mark) }, [el("td", {}, [el("b", { text: r.role })]), who,
+      var row = el("tr", { class: "kz-mark-row" + markClass(r.mark) }, [el("td", {}, [roleTag(r.role)]), who,
         el("td", { class: "num" }, r.id ? [markButtons(r)] : [])]);
       ob.appendChild(row);
     });
+    var oh = $("kz-opp-held");
+    oh.textContent = "";
+    oh.appendChild(heldTag(opp.held, opp.held_hidden));
     var rec = opp.record || [0, 0];
     $("kz-opp-record").textContent = rec[0] + rec[1] ? "Déjà affrontée : " + rec[0] + "–" + rec[1] + "." : "";
     var area = $("kz-team-note");
-    area.value = opp.note || "";
+    if (document.activeElement !== area) area.value = opp.note || "";
     area.onchange = function () { saveNote({ team: opp.key, text: area.value }, function () { $("kz-note-saved").textContent = "Note enregistrée."; }); };
-    $("kz-opp-items").textContent = opp.items ? opp.items + " objet" + (opp.items > 1 ? "s" : "") + " équipé" + (opp.items > 1 ? "s" : "") + "." : "Aucun objet.";
+    $("kz-opp-items").textContent = opp.items ? opp.items + " objet" + (opp.items > 1 ? "s" : "") + " équipé" + (opp.items > 1 ? "s" : "") + " sur les joueurs." : "Aucun objet équipé sur les joueurs.";
   }
   // ----------------------------------------------------------------- Carnet
   function markClass(mark) { return mark === "+" ? " is-plus" : mark === "-" ? " is-minus" : ""; }
@@ -124,22 +141,100 @@
     setHp($("kz-opp-hp"), oppPct);
     $("kz-opp-meter").setAttribute("aria-valuenow", Math.round(oppPct));
   }
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs, children) {
+    var e = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    (children || []).forEach(function (c) { e.appendChild(c); });
+    return e;
+  }
+  // Les icônes de catégorie, comme dans Pokémon : l'éclat pour le physique, les ondes pour le spécial.
+  function catIcon(cat) {
+    var physical = cat === "physique";
+    var icon = svg("svg", { viewBox: "0 0 20 20", width: "20", height: "20", "aria-hidden": "true" }, physical ? [
+      svg("rect", { width: "20", height: "20", rx: "4", fill: "#c92a2a" }),
+      svg("polygon", { points: "10,2 12,7.5 18,7 13.5,11 16,17 10,13.5 4,17 6.5,11 2,7 8,7.5", fill: "#ffb347" }),
+    ] : [
+      svg("rect", { width: "20", height: "20", rx: "4", fill: "#3b5bdb" }),
+      svg("circle", { cx: "10", cy: "10", r: "6.5", fill: "none", stroke: "#c5d4ff", "stroke-width": "1.6" }),
+      svg("circle", { cx: "10", cy: "10", r: "3.2", fill: "none", stroke: "#fff", "stroke-width": "1.6" }),
+      svg("circle", { cx: "10", cy: "10", r: "1.1", fill: "#fff" }),
+    ]);
+    return el("span", { class: "kz-cat", title: physical ? "Physique" : "Spéciale" }, [icon,
+      el("span", { class: "sr-only", text: physical ? "Physique" : "Spéciale" })]);
+  }
   function renderMoves() {
     var box = $("kz-moves");
     box.textContent = "";
     if (!state.me) return;
+    var lock = state.me.lock;
+    var heldName = state.me.held && state.held_items[state.me.held] ? state.held_items[state.me.held].name : "";
     state.me.moves.forEach(function (m, i) {
       var fx = m.effect ? effects[m.effect] : null;
-      var b = el("button", { type: "button", class: "kz-move", "data-type": m.type }, [
-        el("b", { text: m.name }),
-        el("span", { class: "small", text: m.type + " · " + m.cat + (m.type === state.me.type ? " · STAB" : "") }),
-        el("span", { class: "small", text: "Puissance " + m.power + " · précision " + m.acc + " %" }),
+      var stab = m.type === state.me.type;
+      var locked = lock !== null && lock !== undefined && lock !== i;
+      var b = el("button", { type: "button", class: "kz-move" + (locked ? " is-locked" : ""), "data-type": m.type,
+                             title: locked ? "Bloqué par " + heldName : "" }, [
+        el("span", { class: "kz-move-top" }, [el("b", { text: m.name }), el("span", { class: "kz-type", "data-type": m.type, text: m.type })]),
+        el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
+          el("span", { text: "Puissance " + m.power }),
+          stab ? el("span", { class: "kz-stab", title: "Même type que l'équipe : dégâts ×1,5", text: "×1.5" }) : null,
+          el("span", { text: "· Précision " + m.acc + " %" })]),
         fx ? el("span", { class: "kz-effect", "data-effect": m.effect, title: fx.help, text: fx.name + " " + m.chance + " %" }) : null,
+        locked ? el("span", { class: "kz-lock", text: "Bloqué par " + heldName }) : null,
       ]);
+      if (locked) b.disabled = true;
       b.addEventListener("click", function () { attack(i); });
       box.appendChild(b);
     });
   }
+
+  // ----------------------------------------------------------------- Table des types
+  // Un pentagone : un type à chaque coin, une flèche vers le type qu'il bat (×2).
+  function renderTypeChart() {
+    var box = $("kz-typechart");
+    if (!box || !state.types) return;
+    var types = state.types, n = types.length, cx = 110, cy = 116, r = 74;
+    var pts = types.map(function (t, i) {
+      var a = -Math.PI / 2 + i * 2 * Math.PI / n;
+      return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+    });
+    var mine = state.me && state.me.type, theirs = state.opp && state.opp.type;
+    var root = svg("svg", { viewBox: "0 0 220 226", role: "img", "aria-labelledby": "kz-typechart-title" }, [
+      svg("defs", {}, [["kz-arrow", "#8892a6"], ["kz-arrow-good", "#52b788"], ["kz-arrow-bad", "#e5484d"]].map(function (m) {
+        return svg("marker", { id: m[0], viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto" },
+          [svg("path", { d: "M0,0 L10,5 L0,10 z", fill: m[1] })]);
+      }))]);
+    types.forEach(function (t, i) {
+      var a = pts[i], b = pts[(i + 1) % n];
+      var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.sqrt(dx * dx + dy * dy), pad = 22;
+      var hot = (t === mine && types[(i + 1) % n] === theirs) ? "is-good" : (t === theirs && types[(i + 1) % n] === mine) ? "is-bad" : "";
+      root.appendChild(svg("line", { x1: a[0] + dx / len * pad, y1: a[1] + dy / len * pad, x2: b[0] - dx / len * pad, y2: b[1] - dy / len * pad,
+        class: "kz-tc-edge " + hot, "marker-end": "url(#kz-arrow" + (hot === "is-good" ? "-good" : hot === "is-bad" ? "-bad" : "") + ")" }));
+    });
+    types.forEach(function (t, i) {
+      var g = svg("g", { class: "kz-tc-node" + (t === mine ? " is-me" : "") + (t === theirs ? " is-opp" : ""), "data-type": t });
+      g.appendChild(svg("circle", { cx: pts[i][0], cy: pts[i][1], r: "17" }));
+      var label = svg("text", { x: pts[i][0], y: pts[i][1] + (pts[i][1] < cy - 10 ? -23 : 31), "text-anchor": "middle" });
+      label.textContent = t;
+      g.appendChild(label);
+      var tag = svg("text", { x: pts[i][0], y: pts[i][1] + 4, "text-anchor": "middle", class: "kz-tc-tag" });
+      tag.textContent = t === mine && t === theirs ? "LES 2" : t === mine ? "TOI" : t === theirs ? "ADV" : "";
+      g.appendChild(tag);
+      root.appendChild(g);
+    });
+    box.textContent = "";
+    box.appendChild(root);
+    var eff = mine && theirs ? [typeMult(mine, theirs), typeMult(theirs, mine)] : null;
+    if (eff) {
+      $("kz-typechart-sum").textContent = "Tes attaques " + mine + " : ×" + fmt(eff[0]) + " · les siennes " + theirs + " : ×" + fmt(eff[1]) + ".";
+    }
+  }
+  function typeMult(a, d) {
+    var t = state.types, i = t.indexOf(a), j = t.indexOf(d), n = t.length;
+    return (i + 1) % n === j ? 2 : (i - 1 + n) % n === j ? 0.5 : 1;
+  }
+  function fmt(x) { return String(x).replace(".", ","); }
 
   // ----------------------------------------------------------------- Journal
   var INFLICT = { poison: "est empoisonné", brulure: "est brûlé", paralysie: "est paralysé", sommeil: "s'endort",
@@ -161,6 +256,7 @@
       case "fin_confusion": return who + " n'est plus confus.";
       case "poison": return who + " souffre du poison : " + line.dmg + " dégâts.";
       case "brulure": return who + " souffre de sa brûlure : " + line.dmg + " dégâts.";
+      case "objet": return who + " " + line.text;
     }
     if (!line.hit) return who + " tente " + line.move + "… raté !";
     var extra = [];
@@ -204,7 +300,7 @@
   function pulse(line) {
     if (still || !Element.prototype.animate) return;
     var node = line.who === "me" ? $("kz-me-crest") : $("kz-opp-crest");
-    var color = { poison: "#a27cf0", brulure: "#e5484d", paralysie: "#f0b429", sommeil: "#8892a6", gel: "#7cc8f0",
+    var color = { objet: "#f0c94d", poison: "#a27cf0", brulure: "#e5484d", paralysie: "#f0b429", sommeil: "#8892a6", gel: "#7cc8f0",
                   confusion: "#f08bd0", reveil: "#ffffff", degel: "#ffffff", fin_confusion: "#ffffff" }[line.event] || "#ffffff";
     node.animate([{ boxShadow: "0 0 0 0 " + color }, { boxShadow: "0 0 0 14px " + color + "00" }], { duration: 700 });
     if (line.dmg) node.animate([{ transform: "none" }, { transform: "rotate(-6deg)" }, { transform: "rotate(6deg)" }, { transform: "none" }], { duration: 400 });
@@ -220,7 +316,9 @@
       // Les PV bougent quand le coup arrive.
       setTimeout(function () {
         if (line.me_max) showHp(line.me_hp, line.me_max, line.opp_pct);
-        var p = el("p", { text: describe(line), class: line.who === "me" ? "is-me" : "is-opp" });
+        var item = line.event === "objet" && state.held_items[line.item];
+        var p = el("p", { class: line.who === "me" ? "is-me" : "is-opp" }, [
+          item ? el("img", { src: item.icon, alt: "", width: "18", height: "18", class: "kz-log-icon" }) : null, describe(line)]);
         if (line.event || line.inflict) p.className += " is-effect";
         log.insertBefore(p, log.firstChild);
         while (log.children.length > 8) log.removeChild(log.lastChild);
@@ -231,7 +329,7 @@
   }
   function setBusy(v) {
     busy = v;
-    Array.prototype.forEach.call(document.querySelectorAll(".kz-move"), function (b) { b.disabled = v; });
+    Array.prototype.forEach.call(document.querySelectorAll(".kz-move"), function (b) { b.disabled = v || b.classList.contains("is-locked"); });
   }
   function attack(i) {
     if (busy) return;
@@ -251,6 +349,8 @@
           if (!next.me) { finish(next); return; }
           state = next;
           renderStatic();
+          renderMoves();
+          renderPanels();
           showHp(state.me.hp, state.me.max, state.opp.hp_pct);
           if (next.manche_over) {
             $("kz-log").insertBefore(el("p", { class: "kz-manche", text: next.manche_over === "me" ? "Manche gagnée !" : "Manche perdue." }), $("kz-log").firstChild);
@@ -275,6 +375,7 @@
   }
 
   if (state.me) {
+    renderTypeChart();
     renderPanels();
     renderStatic();
     showHp(state.me.hp, state.me.max, state.opp.hp_pct);

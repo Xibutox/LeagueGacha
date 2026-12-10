@@ -250,3 +250,113 @@ def test_the_notebook_endpoint(client, split):
     assert run.state["notes"]["teams"][rival_key] == "Mid fragile"
     page = client.get("/kaizo/")
     assert page.status_code == 200
+
+
+# --------------------------------------------------------------------- Objets tenus
+def _duel(me_held="", opp_held="", me_moves=None, opp_moves=None):
+    base = {"members": {r: {"base": 100, "level": 50} for r in R.MEMBERS}, "items": {}, "events": {}, "talent": ""}
+    move = {"name": "Coup", "type": "Mental", "cat": "physique", "power": 60, "acc": 100}
+    me = dict(base, type="Macro", moves=me_moves or [move, dict(move, name="Autre", cat="spécial")], held=me_held)
+    opp = dict(base, type="Agressif", moves=opp_moves or [move], held=opp_held)
+    return me, opp, R.new_manche(me, opp, "regular")
+
+
+def test_every_held_item_has_a_lol_icon_and_a_kind():
+    assert len(R.HELD) >= 15
+    for item in R.HELD.values():
+        assert item["lol"].isdigit() and item["kind"] in ("bon", "risque", "mauvais") and item["text"]
+    assert {v["kind"] for v in R.HELD.values()} == {"bon", "risque", "mauvais"}
+
+
+def test_choice_items_boost_and_lock():
+    me, opp, manche = _duel("bandeau_choix")
+    plain = dict(me, held="")
+    assert R.battle_stats(me, "regular")["atk"] == pytest.approx(R.battle_stats(plain, "regular")["atk"] * 1.5)
+    rng = random.Random(3)
+    R.play_turn(rng, manche, me, opp, 1, "regular")
+    assert manche["lock"][0] == 1
+    log = R.play_turn(rng, manche, me, opp, 0, "regular")  # bloqué : c'est l'attaque 1 qui part
+    assert all(line["move"] == "Autre" for line in log if line.get("who") == "me" and "move" in line)
+    assert R.new_manche(me, opp, "regular")["lock"] == [None, None]
+    scarf = dict(me, held="mouchoir_choix")
+    assert R.battle_stats(scarf, "regular")["spe"] == pytest.approx(R.battle_stats(plain, "regular")["spe"] * 1.5)
+    assert R.battle_stats(dict(me, held="balle_fer"), "regular")["spe"] == pytest.approx(
+        R.battle_stats(plain, "regular")["spe"] * 0.5)
+
+
+def test_leftovers_heal_and_sticky_barb_hurts():
+    me, opp, manche = _duel("restes", "piquants")
+    manche["hp"][0] -= 10
+    log = R.play_turn(random.Random(1), manche, me, opp, 0, "regular")
+    items = {line["item"]: line for line in log if line.get("event") == "objet"}
+    assert items["restes"]["who"] == "me" and items["restes"]["heal"] >= 1
+    assert items["piquants"]["who"] == "opp" and items["piquants"]["dmg"] == manche["max"][1] // 8
+
+
+def test_focus_sash_survives_one_fatal_hit():
+    big = {"name": "Énorme", "type": "Mental", "cat": "physique", "power": 120, "acc": 100}
+    me, opp, manche = _duel(opp_held="ceinture_force", me_moves=[big])
+    me["members"] = {r: {"base": 200, "level": 100} for r in R.MEMBERS}
+    manche = R.new_manche(me, opp, "regular")
+    manche["hp"][1] = manche["max"][1] = 20
+    R.play_turn(random.Random(2), manche, me, opp, 0, "regular")
+    assert manche["hp"][1] == 1 and "ceinture_force" in manche["used"][1]
+
+
+def test_life_orb_costs_hp_and_shell_bell_heals():
+    me, opp, manche = _duel("orbe_vie")
+    log = R.play_turn(random.Random(4), manche, me, opp, 0, "regular")
+    orb = [line for line in log if line.get("item") == "orbe_vie"]
+    assert orb and orb[0]["dmg"] == manche["max"][0] // 10
+    me, opp, manche = _duel("grelot_coque")
+    manche["hp"][0] -= 30
+    log = R.play_turn(random.Random(4), manche, me, opp, 0, "regular")
+    assert any(line.get("item") == "grelot_coque" and line["heal"] >= 1 for line in log)
+
+
+def test_rocky_helmet_hurts_physical_attackers():
+    me, opp, manche = _duel(opp_held="casque_brut")
+    log = R.play_turn(random.Random(5), manche, me, opp, 0, "regular")  # attaque physique
+    assert any(line.get("item") == "casque_brut" and line["victim"] == "me" for line in log)
+    me, opp, manche = _duel(opp_held="casque_brut")
+    log = R.play_turn(random.Random(5), manche, me, opp, 1, "regular")  # spéciale
+    assert not any(line.get("item") == "casque_brut" and line["victim"] == "me" for line in log)
+
+
+def test_toxic_orb_poisons_its_holder_after_the_first_turn():
+    me, opp, manche = _duel("orbe_toxique")
+    R.play_turn(random.Random(6), manche, me, opp, 0, "regular")
+    assert manche["status"][0] == "poison"
+
+
+def test_lum_berry_cures_the_first_status():
+    move = {"name": "Spore", "type": "Mental", "cat": "spécial", "power": 40, "acc": 100, "effect": "sommeil",
+            "chance": 100}
+    me, opp, manche = _duel(opp_held="baie_prine", me_moves=[move])
+    log = R.play_turn(random.Random(7), manche, me, opp, 0, "regular")
+    assert manche["status"][1] is None and any(line.get("item") == "baie_prine" for line in log)
+
+
+def test_held_items_are_found_and_held(pool):
+    team = next(iter(pool["teams"]))
+    state = sim.play_year(pool, team, "objets-tenus")
+    assert len(state["me"]["bag"]) == len(set(state["me"]["bag"])) >= 1
+    assert all(k in R.HELD for k in state["me"]["bag"])
+
+
+def test_hold_only_what_was_found(pool):
+    team = next(iter(pool["teams"]))
+    run = sim.Run("tenir", kaizo.make_state(pool, team, "tenir", 2026))
+    with pytest.raises(kaizo.GameError):
+        kaizo.hold(run, "restes")
+    run.state["me"]["bag"] = ["restes"]
+    kaizo.hold(run, "restes")
+    assert kaizo.my_side(run.state)["held"] == "restes"
+    kaizo.hold(run, "")
+    assert kaizo.my_side(run.state)["held"] == ""
+
+
+def test_held_catalog_has_lol_icons(db):
+    catalog = kaizo.held_catalog()
+    assert catalog["restes"]["icon"].endswith("/img/item/3083.png")
+    assert set(R.ROLE_ICONS) == set(R.MEMBERS)
