@@ -193,7 +193,11 @@ def import_league(
     include_qualifiers: bool = False,
     images: bool = True,
 ) -> str:
+    from .models import League
+
     importer = LeaguepediaImporter()
+    # On importe ces ligues pour en faire des cartes : elles ne sont plus mineures.
+    League.objects.filter(name__in=leagues, minor=True).update(minor=False)
     label = f"Tournois : {', '.join(leagues)} — {', '.join(str(y) for y in years)}"
     return _import_tournaments(run, importer, label, leagues, years, name_like, include_qualifiers, images)
 
@@ -426,6 +430,26 @@ def discover_tournaments_task(run: Any) -> str:
 
         fantasy.sync_competitions()
         return f"{n} tournoi(s) à jour, {coaches} coach(s)"
+
+    return _automatic(run, work)
+
+
+@managed_task(
+    name="esport.import_minor_leagues",
+    label=_("Ligues mineures (Kaizo)"),
+    description=_(
+        "Les parties de l'année des premières divisions hors des 4 majeures (LCP, CBLOL…), pour le mode "
+        "Kaizo : pas de photos ni de cartes, et elles ne comptent ni dans les notes des cartes, ni dans les "
+        "quiz, la draft ou la Fantasy. La première fois, toute l'année ; ensuite, les parties récentes."
+    ),
+    icon="public",
+    announce=QUIET,
+    report=QUIET,
+)
+def import_minor_leagues_task(run: Any) -> str:
+    def work():
+        result = automation.import_minor_leagues(LeaguepediaImporter(log=run.note))
+        return f"{result['ligues']} ligue(s) mineure(s), {result['tournois']} tournoi(s), {result['lignes']} ligne(s)"
 
     return _automatic(run, work)
 

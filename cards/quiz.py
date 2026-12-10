@@ -200,7 +200,7 @@ def career_question(rng) -> dict | None:
     candidates = cache.get(key)
     if candidates is None:  # la requête parcourt toutes les parties : gardée 6 h
         candidates = list(
-            GameAppearance.objects.filter(team__isnull=False).values("player")
+            GameAppearance.objects.filter(team__isnull=False).exclude(tournament__league__minor=True).values("player")
             .annotate(teams=Count("team", distinct=True), games=Count("id"))
             .filter(teams__gte=CAREER_MIN_TEAMS, games__gte=CAREER_MIN_GAMES).values_list("player", flat=True)[:3000]
         )
@@ -209,7 +209,7 @@ def career_question(rng) -> dict | None:
     rng.shuffle(candidates)
     for player_id in candidates[:10]:
         rows = list(
-            GameAppearance.objects.filter(player=player_id, team__isnull=False)
+            GameAppearance.objects.filter(player=player_id, team__isnull=False).exclude(tournament__league__minor=True)
             .values("team").annotate(n=Count("id")).order_by("-n")
         )
         if len(rows) < 2 or rows[0]["n"] == rows[1]["n"]:
@@ -217,7 +217,7 @@ def career_question(rng) -> dict | None:
         teams = list(dict.fromkeys(r["team"] for r in rows[:CAREER_OPTIONS]))
         if len(teams) < CAREER_OPTIONS:
             popular = (
-                GameAppearance.objects.filter(team__isnull=False).exclude(team__in=teams)
+                GameAppearance.objects.filter(team__isnull=False).exclude(tournament__league__minor=True).exclude(team__in=teams)
                 .values("team").annotate(n=Count("id")).order_by("-n").values_list("team", flat=True)[:30]
             )
             extra = list(dict.fromkeys(popular))

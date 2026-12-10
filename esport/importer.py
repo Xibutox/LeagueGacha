@@ -68,15 +68,18 @@ class LeaguepediaImporter:
         self._image_failures = 0
 
     # ================================================================ Ligues
-    def sync_leagues(self, names: list[str] | None = None, primary_only: bool = False) -> tuple[int, int]:
+    def sync_leagues(self, names: list[str] | None = None, primary_only: bool = False,
+                     levels: list[str] | None = None) -> tuple[int, int]:
         """Les ligues de Leaguepedia (table Leagues) : celles nommées (nom
-        court ou complet), ou les ligues officielles majeures, ou toutes.
-        Renvoie (créées, mises à jour)."""
+        court ou complet), ou celles de ces niveaux (Primary seulement avec
+        primary_only), ou toutes. Renvoie (créées, mises à jour)."""
         where = []
         if names:
             where.append(f"({in_clause('L.League_Short', names)} OR {in_clause('L.League', names)})")
         if primary_only:
-            where.append('L.Level="Primary"')
+            levels = ["Primary"]
+        if levels:
+            where.append(in_clause("L.Level", levels))
         rows = self.client.cargo(
             tables="Leagues=L",
             fields="L.League=League,L.League_Short=Short,L.Region=Region,L.Level=Level,L.IsOfficial=IsOfficial",
@@ -582,7 +585,8 @@ class LeaguepediaImporter:
             agg = qs.aggregate(n=Count("id"), last=Max("id"))
             return f"{agg['n']}-{agg['last']}"
 
-        everything = GameAppearance.objects.all()
+        # Sans les ligues mineures : les ajouter ne doit pas déplacer les notes des cartes.
+        everything = GameAppearance.objects.exclude(tournament__league__minor=True)
         global_key = f"reference:v{scoring.SCORING_VERSION}:all:{signature(everything)}"
         overall = cache.get(global_key)
         if overall is None:
@@ -590,7 +594,7 @@ class LeaguepediaImporter:
             cache.set(global_key, overall, 7 * 24 * 3600)
         if not year:
             return overall
-        of_year = GameAppearance.objects.filter(tournament__split__year=year)
+        of_year = everything.filter(tournament__split__year=year)
         key = f"reference:v{scoring.SCORING_VERSION}:{year}:{signature(of_year)}:{global_key[-24:]}"
         ref = cache.get(key)
         if ref is None:

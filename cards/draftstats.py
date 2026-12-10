@@ -55,7 +55,7 @@ def base_table() -> dict:
     if table is not None:
         return table
     table = {}
-    rows = (GameAppearance.objects.exclude(champion="").order_by()
+    rows = (GameAppearance.objects.exclude(champion="").exclude(tournament__league__minor=True).order_by()
             .values_list("champion", "role", "tournament__split__year")
             .annotate(n=Count("id"), w=Count("id", filter=Q(win=True))))
     for champion, role, year, n, w in rows:

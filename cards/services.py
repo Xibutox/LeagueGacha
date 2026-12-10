@@ -301,7 +301,10 @@ def _pick_image(card: Card, split: Split, images: list[PlayerImage]):
 @transaction.atomic
 def generate_cards(split: Split) -> tuple[int, int]:
     """Crée/met à jour une carte par joueur ayant joué la période.
-    Respecte la photo verrouillée dans la gestion."""
+    Respecte la photo verrouillée dans la gestion. Une ligue mineure (mode
+    Kaizo seulement) n'a pas de cartes."""
+    if split.league.minor:
+        return 0, 0
     if not Rarity.objects.exists():
         ensure_default_rarities()
 
@@ -345,7 +348,7 @@ def compute_card_champions(split: Split) -> int:
     history: dict[int, list] = {}
     for player_id, split_id, played_at, champion, rating, win, kills, deaths, assists in (
         GameAppearance.objects.filter(player_id__in=player_ids)
-        .exclude(champion="")
+        .exclude(champion="").exclude(tournament__league__minor=True)
         .values_list("player_id", "tournament__split_id", "played_at", "champion", "rating", "win",
                      "kills", "deaths", "assists")
     ):

@@ -18,6 +18,9 @@ résultats vite.
 4. Nuit (04:30) : stats des splits qui ont reçu des parties dans la
    journée, cartes et photos ; et, pour un tournoi en cours dont
    Leaguepedia n'a pas de calendrier, un import des parties récentes.
+5. Ligues mineures (mardi 03:10) : les parties récentes des premières
+   divisions hors des 4 majeures, pour le mode Kaizo seulement (pas de
+   cartes ni de photos ; leurs stats suivent la nuit).
 
 Le worker Celery fait un calcul à la fois, en priorité basse : les pages
 passent toujours avant.
@@ -33,7 +36,7 @@ from django.db.models import F, Max, Q
 from django.utils import timezone
 
 from . import scoring
-from .catalog import FULL_IMPORT, EWC, is_side_event, major_leagues_q, riot_events_q
+from .catalog import FULL_IMPORT, EWC, full_import_q, is_side_event, major_leagues_q, riot_events_q
 from .importer import LeaguepediaImporter
 from .models import GameAppearance, League, ScheduledMatch, Split, Tournament
 
@@ -85,16 +88,74 @@ def import_coaches(importer: LeaguepediaImporter) -> int:
     """Les coachs des équipes de l'année la plus récente (mode Kaizo)."""
     from .models import PlayerSplitStats, Team
 
-    year = Split.objects.filter(player_stats__games__gt=0).order_by("-year").values_list("year", flat=True).first()
+    majors = League.objects.filter(major_leagues_q())
+    year = (Split.objects.filter(player_stats__games__gt=0, league__in=majors).order_by("-year")
+            .values_list("year", flat=True).first())
     if year is None:
         return 0
-    teams = Team.objects.filter(pk__in=PlayerSplitStats.objects.filter(split__year=year)
+    teams = Team.objects.filter(pk__in=PlayerSplitStats.objects.filter(split__year=year, split__league__in=majors)
                                 .values_list("team_id", flat=True).distinct())
     try:
         return importer.import_coaches(list(teams))
     except Exception as exc:  # Leaguepedia indisponible : le mode Kaizo garde ses coachs génériques
         logger.warning("Import des coachs impossible : %r", exc)
         return 0
+
+
+# --------------------------------------------------------------------- Ligues mineures
+#: Les niveaux Leaguepedia importés comme ligues mineures (mode Kaizo) :
+#: « Primary » = la première division de chaque région (LCP, CBLOL, LJL…).
+#: Ajouter « Secondary » prendrait aussi les ligues régionales et
+#: académiques (LFL, Prime League, LCK CL…), bien plus nombreuses.
+MINOR_LEVELS = ["Primary"]
+
+
+def mark_minor_leagues(importer: LeaguepediaImporter, levels: list[str] | None = None):
+    """Les ligues officielles de ces niveaux hors du jeu de cartes : marquées
+    mineures. Une ligue qui a déjà des cartes n'est jamais touchée."""
+    importer.sync_leagues(levels=levels or MINOR_LEVELS)
+    candidates = (League.objects.filter(level__in=levels or MINOR_LEVELS, is_official=True)
+                  .exclude(full_import_q()).exclude(splits__cards__isnull=False).distinct())
+    League.objects.filter(pk__in=list(candidates.values_list("pk", flat=True)), minor=False).update(minor=True)
+    return League.objects.filter(minor=True)
+
+
+def import_minor_leagues(importer: LeaguepediaImporter, now: datetime | None = None,
+                         levels: list[str] | None = None) -> dict:
+    """Les parties de l'année des ligues mineures, pour le mode Kaizo : pas
+    de photos, pas de cartes. La première fois, toute l'année ; ensuite,
+    les parties des 2 derniers jours avant la dernière importée, et rien
+    pour un tournoi fini déjà importé après sa fin. Les stats suivent la
+    nuit (consolidate)."""
+    from cards.services import regroup_splits
+
+    now = now or timezone.now()
+    day = timezone.localtime(now).date()
+    leagues = mark_minor_leagues(importer, levels)
+    names = sorted(leagues.values_list("name", flat=True))
+    result = {"ligues": len(names), "tournois": 0, "lignes": 0}
+    if not names:
+        return result
+    rows = importer.discover(names, [day.year])
+    kept = []
+    for row in rows:
+        start = scoring.parse_date(row.get("DateStart"))
+        if is_side_event(row.get("Name") or row.get("OverviewPage")) or not start or start > day:
+            continue
+        if str(row.get("IsQualifier") or "") in {"1", "Yes", "true", "True"}:
+            continue
+        kept.append(row)
+    importer.save_tournaments(kept)
+    regroup_splits(log=importer.log)
+    Split.objects.filter(league__minor=True, is_playable=True).update(is_playable=False)
+    for t in Tournament.objects.filter(league__minor=True, year=day.year, is_qualifier=False, start_date__lte=day,
+                                       split__isnull=False):
+        if t.end_date and t.last_imported_at and timezone.localtime(t.last_imported_at).date() > t.end_date:
+            continue  # fini et déjà importé après sa fin
+        last = t.appearances.aggregate(last=Max("played_at"))["last"]
+        result["lignes"] += importer.import_tournament_games(t, since=(last - timedelta(days=2)) if last else None)
+        result["tournois"] += 1
+    return result
 
 
 # --------------------------------------------------------------------- Calendrier
@@ -228,7 +289,7 @@ def consolidate(importer: LeaguepediaImporter, log=lambda m: None) -> int:
     count = 0
     for split in splits_to_consolidate():
         players = list(Player.objects.filter(appearances__tournament__split=split, photo="").distinct())
-        if players:
+        if players and not split.league.minor:
             importer.sync_player_images(players)
         n = importer.compute_split_stats(split)
         created, updated = generate_cards(split)

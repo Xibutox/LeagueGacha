@@ -230,7 +230,7 @@ def champion_games() -> dict[str, int]:
     counts = cache.get("weekly:champion-games")
     if counts is None:
         counts = dict(
-            GameAppearance.objects.exclude(champion="").order_by()
+            GameAppearance.objects.exclude(champion="").exclude(tournament__league__minor=True).order_by()
             .values_list("champion").annotate(n=Count("id")).values_list("champion", "n")
         )
         cache.set("weekly:champion-games", counts, 6 * 3600)

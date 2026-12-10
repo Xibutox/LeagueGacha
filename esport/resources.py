@@ -79,10 +79,10 @@ class LeagueResource(ModelResource):
     description = _("Les ligues dont des tournois ont été importés.")
 
     list_display = (
-        "short_name", "name", "region", "level", "prestige", "prestige_effective", "is_official", "imported",
+        "short_name", "name", "region", "level", "prestige", "prestige_effective", "is_official", "minor", "imported",
         "split_count", "last_import",
     )
-    editable_fields = ("prestige",)
+    editable_fields = ("prestige", "minor")
     list_editable = True
     search_fields = ("short_name", "name", "region")
     ordering = ("short_name", "name")
@@ -90,6 +90,10 @@ class LeagueResource(ModelResource):
         _("Ligues importées"): {
             "filters": {"match": "all", "conditions": [
                 {"column": "imported", "operator": "is_true"}]},
+        },
+        _("Ligues mineures (Kaizo)"): {
+            "filters": {"match": "all", "conditions": [
+                {"column": "minor", "operator": "is_true"}]},
         },
         _("Ligues officielles majeures"): {
             "filters": {"match": "all", "conditions": [

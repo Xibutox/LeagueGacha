@@ -81,8 +81,8 @@ def stage_label(stage) -> str:
 # --------------------------------------------------------------------- Données
 def data_year() -> int | None:
     """La dernière année avec des parties importées (2027 dès qu'elle existe)."""
-    return (Split.objects.filter(player_stats__games__gt=0).order_by("-year").values_list("year", flat=True)
-            .first())
+    return (Split.objects.filter(player_stats__games__gt=0, league__in=League.objects.filter(major_leagues_q()))
+            .order_by("-year").values_list("year", flat=True).first())
 
 
 def build_pool(year: int) -> dict:
@@ -129,8 +129,8 @@ def build_pool(year: int) -> dict:
         for rank, p in enumerate(ranked):
             p["base"] = R.base_from_rank(rank, len(ranked))
     # Équipes et coachs.
-    team_rows = (PlayerSplitStats.objects.filter(split__year=year, team__isnull=False, games__gt=0)
-                 .exclude(split__league__in=events)
+    team_rows = (PlayerSplitStats.objects.filter(split__year=year, team__isnull=False, games__gt=0,
+                                                 split__league__in=majors)
                  .values("team_id", "team__name", "team__short_name", "split__league__short_name",
                          "split__league__name")
                  .annotate(games=Sum("games"), wins=Sum("wins")))
@@ -172,9 +172,8 @@ def team_choices() -> dict[str, list[dict]]:
     year = data_year()
     if year is None:
         return {}
-    events = League.objects.filter(riot_events_q())
-    rows = (PlayerSplitStats.objects.filter(split__year=year, team__isnull=False, games__gt=0)
-            .exclude(split__league__in=events)
+    rows = (PlayerSplitStats.objects.filter(split__year=year, team__isnull=False, games__gt=0,
+                                            split__league__in=League.objects.filter(major_leagues_q()))
             .values("team_id", "team__name", "team__short_name", "split__league__short_name").distinct())
     out = defaultdict(dict)
     for r in rows:

@@ -117,3 +117,29 @@ def test_the_pages(client, split):
     # Relancer : une nouvelle partie.
     assert client.post("/kaizo/relancer/").status_code == 302
     assert client.get("/kaizo/").status_code == 200
+
+
+def test_minor_league_players_join_the_pool_but_not_their_teams(split):
+    from esport.importer import LeaguepediaImporter
+    from esport.models import GameAppearance, League, Player, Split, Team, Tournament
+
+    lcp = League.objects.create(name="League of Legends Championship Pacific", short_name="LCP", minor=True)
+    minor = Split.objects.create(league=lcp, name="LCP 2025", slug="lcp-2025", year=2025, is_playable=False)
+    t = Tournament.objects.create(overview_page="LCP/2025", name="LCP 2025", league=lcp, split=minor, year=2025)
+    teams = [Team.objects.create(name="CTBC Flying Oyster", short_name="CFO"),
+             Team.objects.create(name="GAM Esports", short_name="GAM")]
+    for i, role in enumerate(["Top", "Jungle", "Mid", "Bot", "Support"] * 2):
+        p = Player.objects.create(overview_page=f"Minor{i}", ign=f"Minor{i}", role=role)
+        for g in range(4):
+            GameAppearance.objects.create(game_id=f"M{g}", tournament=t, player=p, team=teams[i // 5],
+                                          opponent=teams[1 - i // 5].name, role=role, champion="Azir",
+                                          win=(g + i // 5) % 2 == 0, kills=3, deaths=2, assists=5, gold=10000,
+                                          cs=200, damage=12000, vision_score=30, team_kills=15, team_gold=50000,
+                                          team_damage=60000, game_length=30.0)
+    LeaguepediaImporter.compute_split_stats(minor)
+    pool = kaizo.build_pool(2025)
+    minors = [p for p in pool["players"].values() if p["ign"].startswith("Minor")]
+    assert len(minors) == 10 and all(p["origin"] == "minor" and p["league"] == "LCP" for p in minors)
+    assert {t["league"] for t in pool["teams"].values()} == {"LEC"}
+    assert set(kaizo.team_choices()) == {"LEC"}
+    assert not minor.cards.exists()

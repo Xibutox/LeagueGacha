@@ -325,7 +325,8 @@ def era_rate(champion: str, year: int) -> dict:
     key = "era:" + hashlib.md5(f"{champion}|{year}".encode()).hexdigest()
     found = cache.get(key)
     if found is None:
-        rows = GameAppearance.objects.filter(champion=champion, tournament__split__year=year)
+        rows = GameAppearance.objects.filter(champion=champion, tournament__split__year=year).exclude(
+            tournament__league__minor=True)
         found = {"games": rows.count(), "wins": rows.filter(win=True).count()}
         cache.set(key, found, 24 * 3600)
     rate = (found["wins"] + SPECIAL_PRIOR / 2) / (found["games"] + SPECIAL_PRIOR)

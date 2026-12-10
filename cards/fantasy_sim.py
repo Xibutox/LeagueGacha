@@ -47,6 +47,7 @@ def setup_teams(comp: FantasyCompetition) -> int:
                     "tournament__split__league__name", "player_id", "role")
             .annotate(n=Count("id")))
     totals = dict(GameAppearance.objects.filter(player_id__in={r["player_id"] for r in rows})
+                  .exclude(tournament__league__minor=True)
                   .values_list("player_id").annotate(n=Count("id")))
     teams = {}
     for r in rows:
@@ -90,7 +91,8 @@ class Sampler:
         self.rng = rng
         self.games = defaultdict(lambda: {True: [], False: []})
         since = reference - timedelta(days=HISTORY_DAYS)
-        qs = GameAppearance.objects.filter(player_id__in=list(player_ids)).values_list(
+        qs = GameAppearance.objects.filter(player_id__in=list(player_ids)).exclude(
+            tournament__league__minor=True).values_list(
             "pk", "player_id", "win", "played_at")
         for pk, pid, win, played in qs.order_by("pk"):
             if played is not None and not (since <= played.date() <= reference):

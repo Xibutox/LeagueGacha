@@ -20,6 +20,11 @@ class League(models.Model):
     region = models.CharField("région", max_length=100, blank=True)
     level = models.CharField("niveau", max_length=50, blank=True, help_text="Primary, Secondary…")
     is_official = models.BooleanField("officielle", default=False)
+    minor = models.BooleanField(
+        "ligue mineure", default=False,
+        help_text=("Importée pour le mode Kaizo seulement : ses parties ne donnent pas de cartes et ne comptent "
+                   "ni dans les notes des autres ligues, ni dans les quiz, la draft ou la Fantasy."),
+    )
     prestige = models.DecimalField(
         "prestige",
         max_digits=4,

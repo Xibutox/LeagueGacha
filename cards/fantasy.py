@@ -312,7 +312,7 @@ def reference_points(player_ids, before: datetime) -> dict[int, tuple[float, int
     """{id: (moyenne de points des 10 dernières parties avant `before`, parties)}."""
     if not player_ids:
         return {}
-    qs = (GameAppearance.objects.filter(player_id__in=list(player_ids))
+    qs = (GameAppearance.objects.filter(player_id__in=list(player_ids)).exclude(tournament__league__minor=True)
           .filter(Q(played_at__lt=before) | Q(played_at__isnull=True))
           .annotate(rank=Window(RowNumber(), partition_by=[F("player_id")],
                                 order_by=[F("played_at").desc(nulls_last=True), F("pk").desc()]))
