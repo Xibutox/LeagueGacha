@@ -128,6 +128,11 @@
     if (r.points) text += " +" + r.points + " point" + (r.points > 1 ? "s" : "") + ".";
     if (r.note) text += " " + r.note;
     $("kz-end-text").textContent = text;
+    if (r.wins && state.bo) {
+      var need = Math.floor(state.bo / 2) + 1, dots = function (n) { var s = ""; for (var i = 0; i < need; i++) s += i < n ? "●" : "○"; return s; };
+      $("kz-score").textContent = "Bo" + state.bo + " — toi " + dots(r.wins[0]) + "  " + dots(r.wins[1]) + " adversaire";
+    }
+    $("kz-end").scrollIntoView({ behavior: "smooth", block: "center" });
     setHp($("kz-opp-hp"), r.won ? 0 : state.opp.hp_pct);
     if (!r.won) setHp($("kz-me-hp"), 0);
   }
