@@ -7,6 +7,10 @@
 
 {
 	email {$ACME_EMAIL}
+	# Un navigateur (ou curl) qui ouvre https://<IP du Pi>:8443 n'envoie pas de
+	# nom de serveur (SNI) : sans ce défaut, Caddy ne sait pas quel certificat
+	# présenter et coupe la connexion.
+	default_sni {$LAN_HOST}
 }
 
 (commun) {

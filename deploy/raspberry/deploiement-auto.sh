@@ -64,14 +64,18 @@ print((runs[0].get("conclusion") or runs[0].get("status")) if runs else "absent"
 	esac
 fi
 
-LAN_HOST="$(sed -n 's/^LAN_HOST=//p' .env.prod)"
+SITE_DOMAIN="$(sed -n 's/^SITE_DOMAIN=//p' .env.prod)"
+# Le site répond-il ? On demande la page d'accueil publique au Caddy du Pi
+# lui-même (--resolve : sans passer par Internet ni par la box).
 healthy() {
 	local code
 	for _ in $(seq 1 72); do
-		code="$(curl -sk -o /dev/null -w '%{http_code}' "https://$LAN_HOST:8443/" || true)"
+		code="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$SITE_DOMAIN:443:127.0.0.1" \
+			"https://$SITE_DOMAIN/" || true)"
 		[ "$code" = "200" ] && return 0
 		sleep 5
 	done
+	log "Le site ne répond pas (dernier code HTTP : ${code:-aucun})."
 	return 1
 }
 
@@ -80,10 +84,17 @@ log "Déploiement de $TAG ($SHA), depuis $(git describe --tags --always "$PREVIO
 bash ./deploy/raspberry/sauvegarde.sh
 
 deploy_ref() {
+	local before
+	before="$(git rev-parse HEAD)"
 	git -c advice.detachedHead=false checkout --quiet --force "$1"
 	git submodule update --init --recursive --quiet
 	# La version affichée en bas du site.
 	APP_VERSION="$(git describe --tags --always)" "${COMPOSE[@]}" up -d --build --remove-orphans
+	# Le Caddyfile est monté comme un fichier : après un checkout, le conteneur
+	# garde l'ancien tant qu'il n'est pas recréé.
+	if ! git diff --quiet "$before" HEAD -- deploy/Caddyfile; then
+		"${COMPOSE[@]}" up -d --force-recreate caddy
+	fi
 }
 
 if deploy_ref "$TAG" && healthy; then

@@ -10,9 +10,12 @@ if [ "${1:-}" = "--main" ]; then
 	docker info >/dev/null 2>&1 || COMPOSE=(sudo "${COMPOSE[@]}")
 	bash ./deploy/raspberry/sauvegarde.sh
 	git fetch --quiet origin
+	BEFORE="$(git rev-parse HEAD)"
 	git -c advice.detachedHead=false checkout --quiet --force origin/main
 	git submodule update --init --recursive --quiet
-	"${COMPOSE[@]}" up -d --build --remove-orphans
+	APP_VERSION="$(git describe --tags --always)" "${COMPOSE[@]}" up -d --build --remove-orphans
+	# Le Caddyfile est monté comme un fichier : un nouveau ne compte qu'une fois Caddy recréé.
+	git diff --quiet "$BEFORE" HEAD -- deploy/Caddyfile || "${COMPOSE[@]}" up -d --force-recreate caddy
 	rm -f .tag-deploye
 	echo "Site sur main ($(git rev-parse --short HEAD)). Le prochain tag le remplacera."
 else
