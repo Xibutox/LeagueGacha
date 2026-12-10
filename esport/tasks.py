@@ -410,7 +410,8 @@ def _automatic(run, work):
     label=_("Tournois à venir"),
     description=_(
         "Les tournois de cette année et de la suivante des 4 ligues majeures et des internationaux de Riot, "
-        "avec leurs dates (sans les parties). Ouvre les compétitions Fantasy à venir."
+        "avec leurs dates (sans les parties), et les coachs des équipes (mode Kaizo). Ouvre les compétitions "
+        "Fantasy à venir."
     ),
     icon="event",
     announce=QUIET,
@@ -418,11 +419,13 @@ def _automatic(run, work):
 )
 def discover_tournaments_task(run: Any) -> str:
     def work():
-        n = automation.discover_tournaments(LeaguepediaImporter(log=run.note))
+        importer = LeaguepediaImporter(log=run.note)
+        n = automation.discover_tournaments(importer)
+        coaches = automation.import_coaches(importer)
         from cards import fantasy
 
         fantasy.sync_competitions()
-        return f"{n} tournoi(s) à jour"
+        return f"{n} tournoi(s) à jour, {coaches} coach(s)"
 
     return _automatic(run, work)
 

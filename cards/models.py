@@ -1083,3 +1083,50 @@ class FantasySimMatch(models.Model):
         verbose_name = "match simulé"
         verbose_name_plural = "matchs simulés"
         ordering = ["day", "pk"]
+
+
+# --------------------------------------------------------------------- Kaizo
+class KaizoRun(models.Model):
+    """Une partie du mode Kaizo (cards/kaizo.py) : toute l'année générée au
+    départ, et la progression du joueur, dans state."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "en cours"
+        FINISHED = "finished", "terminée"
+        ABANDONED = "abandoned", "abandonnée"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name="joueur", on_delete=models.CASCADE,
+                             related_name="kaizo_runs")
+    status = models.CharField("état", max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    seed = models.CharField("graine", max_length=40)
+    team_name = models.CharField("équipe choisie", max_length=200)
+    score = models.PositiveIntegerField("score", default=0)
+    state = models.JSONField("état de la partie", default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "partie Kaizo"
+        verbose_name_plural = "parties Kaizo"
+        ordering = ["-updated_at"]
+        indexes = [models.Index(fields=["user", "status"])]
+
+    def __str__(self):
+        return f"{self.user} — {self.team_name} ({self.score} pts)"
+
+
+class KaizoRecord(models.Model):
+    """Le meilleur score Kaizo d'un joueur, avec l'équipe qui l'a réalisé."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, verbose_name="joueur", on_delete=models.CASCADE,
+                                related_name="kaizo_record")
+    score = models.PositiveIntegerField("score")
+    team_name = models.CharField("équipe", max_length=200)
+    summary = models.CharField("parcours", max_length=255, blank=True)
+    snapshot = models.JSONField("équipe", default=dict)
+    achieved_at = models.DateTimeField("réalisé le")
+
+    class Meta:
+        verbose_name = "record Kaizo"
+        verbose_name_plural = "records Kaizo"
+        ordering = ["-score", "achieved_at"]

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Combat — Kaizo — LeagueGacha{% endblock %}
+{% block content %}
+<div class="kz-battle" id="kz-battle" data-attack-url="{% url 'cards:kaizo_attack' %}" data-continue-url="{% url 'cards:kaizo_continue' %}">
+  <div class="kz-score" id="kz-score" aria-live="polite"></div>
+  <div class="kz-arena">
+    <div class="kz-side is-opp">
+      <div class="kz-name"><b id="kz-opp-name"></b> <span class="kz-type" id="kz-opp-type"></span> <span class="muted small" id="kz-opp-level"></span></div>
+      <div class="kz-hp" role="meter" aria-label="PV adverses" aria-valuemin="0" aria-valuemax="100" id="kz-opp-meter"><span id="kz-opp-hp"></span></div>
+      <div class="muted small" id="kz-opp-info"></div>
+    </div>
+    <div class="kz-side is-me">
+      <div class="kz-name"><b id="kz-me-name"></b> <span class="kz-type" id="kz-me-type"></span> <span class="muted small" id="kz-me-level"></span></div>
+      <div class="kz-hp" role="meter" aria-label="Tes PV" aria-valuemin="0" id="kz-me-meter"><span id="kz-me-hp"></span></div>
+      <div class="small"><b id="kz-me-hptext"></b> <span class="muted" id="kz-me-info"></span></div>
+    </div>
+  </div>
+  <div class="kz-log" id="kz-log" aria-live="polite"></div>
+  <div class="kz-movegrid" id="kz-moves"></div>
+  <div class="kz-end" id="kz-end" hidden>
+    <p id="kz-end-text"></p>
+    <form method="post" action="{% url 'cards:kaizo_continue' %}">{% csrf_token %}<button class="btn btn-gold">Continuer</button></form>
+  </div>
+</div>
+{{ payload|json_script:"kz-payload" }}
+{{ type_colors|json_script:"kz-colors" }}
+{% csrf_token %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo.js' %}?v=30" defer></script>{% endblock %}

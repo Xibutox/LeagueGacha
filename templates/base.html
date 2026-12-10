@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="{% static 'css/style.css' %}?v=28">
   <link rel="stylesheet" href="{% static 'css/cards.css' %}?v=28">
   <link rel="stylesheet" href="{% static 'css/fantasy.css' %}?v=28">
+  <link rel="stylesheet" href="{% static 'css/kaizo.css' %}?v=30">
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -32,6 +33,7 @@
       {% endif %}
       {% if user.is_authenticated %}<a href="{% url 'cards:faille' %}" class="tab{% if section|slice:":6" == 'faille' %} is-active{% endif %}">La Faille</a>{% endif %}
       <a href="{% url 'cards:quiz' %}" class="tab{% if section|slice:":4" == 'quiz' %} is-active{% endif %}">Quiz</a>
+      <a href="{% url 'cards:kaizo' %}" class="tab{% if section|slice:":5" == 'kaizo' %} is-active{% endif %}">Kaizo</a>
       <a href="{% url 'cards:fantasy' %}" class="tab{% if section|slice:":7" == 'fantasy' %} is-active{% endif %}">Fantasy</a>
       <a href="{% url 'cards:tournament' %}" class="tab{% if section|slice:":10" == 'tournament' or section|slice:":4" == 'duel' %} is-active{% endif %}">Tournoi{% if user.is_authenticated %}{% with n=duels_waiting %}{% if n %}<span class="tab-count" title="Duels qui t'attendent">{{ n }}</span>{% endif %}{% endwith %}{% endif %}</a>
       <a href="{% url 'cards:ranking' %}" class="tab{% if section == 'ranking' %} is-active{% endif %}">Classement</a>

@@ -81,6 +81,22 @@ def discover_tournaments(importer: LeaguepediaImporter, now: datetime | None = N
     return len(importer.save_tournaments(rows))
 
 
+def import_coaches(importer: LeaguepediaImporter) -> int:
+    """Les coachs des équipes de l'année la plus récente (mode Kaizo)."""
+    from .models import PlayerSplitStats, Team
+
+    year = Split.objects.filter(player_stats__games__gt=0).order_by("-year").values_list("year", flat=True).first()
+    if year is None:
+        return 0
+    teams = Team.objects.filter(pk__in=PlayerSplitStats.objects.filter(split__year=year)
+                                .values_list("team_id", flat=True).distinct())
+    try:
+        return importer.import_coaches(list(teams))
+    except Exception as exc:  # Leaguepedia indisponible : le mode Kaizo garde ses coachs génériques
+        logger.warning("Import des coachs impossible : %r", exc)
+        return 0
+
+
 # --------------------------------------------------------------------- Calendrier
 def sync_schedules(importer: LeaguepediaImporter, now: datetime | None = None) -> int:
     """Met à jour le calendrier des tournois suivis. Un match déplacé est

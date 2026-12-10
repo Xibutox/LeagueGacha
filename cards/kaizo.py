@@ -1,0 +1,869 @@
+"""Le mode Kaizo : une année d'esport avec une équipe tirée au sort.
+
+Au départ, le joueur choisit une équipe réelle (son nom et sa ligue) ; le
+jeu génère alors toute l'année : chaque équipe de chaque ligue reçoit 5
+joueurs et 1 coach tirés au sort (sans doublon), un type, un talent et 4
+attaques (cards/kaizo_rules.py). On joue ensuite le cycle compétitif :
+3 splits (saison régulière en Bo3, playoffs en Bo5) et 3 internationaux
+(First Stand, MSI, Worlds), avec un mercato entre les splits.
+
+Tout l'état d'une partie tient dans KaizoRun.state (JSON). Chaque action
+tire ses nombres d'un random.Random(graine + compteur) : recharger la page
+ne change rien au tirage.
+"""
+from __future__ import annotations
+
+import math
+import random
+import secrets
+from collections import defaultdict
+
+from django.db import transaction
+from django.db.models import Count, Q, Sum
+from django.utils import timezone
+
+from esport.catalog import MAJOR_LEAGUES, major_leagues_q, riot_events_q
+from esport.models import Coach, GameAppearance, League, PlayerSplitStats, Split, Team
+
+from . import kaizo_rules as R
+from .models import KaizoRecord, KaizoRun
+from .services import GameError
+
+ROLES5 = ["Top", "Jungle", "Mid", "Bot", "Support"]
+
+# --------------------------------------------------------------------- Calendrier
+#: L'année : (sorte, numéro de split ou nom de l'événement).
+YEAR = [
+    ("regular", 1), ("playoffs", 1), ("intl", "First Stand"), ("mercato", 1),
+    ("regular", 2), ("playoffs", 2), ("intl", "MSI"), ("mercato", 2),
+    ("regular", 3), ("playoffs", 3), ("intl", "Worlds"),
+]
+#: Niveau des adversaires au début et à la fin de chaque étape.
+LEVELS = {
+    ("regular", 1): (5, 12), ("playoffs", 1): (13, 16), ("intl", "First Stand"): (17, 23),
+    ("regular", 2): (22, 32), ("playoffs", 2): (33, 38), ("intl", "MSI"): (39, 48),
+    ("regular", 3): (48, 60), ("playoffs", 3): (61, 68), ("intl", "Worlds"): (69, 85),
+}
+START_LEVEL = 5
+#: Qualifiés pour les internationaux : place en playoffs (1 = champion).
+QUALIFY = {"First Stand": 1, "MSI": 2, "Worlds": 4}
+#: Combien de qualifiés par ligue (pour les adversaires des autres ligues).
+PER_LEAGUE = {"First Stand": 1, "MSI": 2, "Worlds": 3}
+MAX_REGULAR = 11
+POINTS = {"regular": 1, "playoffs": 2, "intl": 3}
+MONEY_BASE = {"regular": 300, "playoffs": 500, "intl": 800}
+ITEM_CHANCE = {True: 0.40, False: 0.15}
+#: Échelle de prix du mercato : base 100 → 5 000, base 200 → 20 000.
+PRICE_FACTOR = 50
+MERCATO_OFFERS = 4
+#: Évolutions : (nombre, seuil de victoires min, max) selon l'origine du joueur.
+EVOLUTIONS = {"top": (0, 0, 0), "no_intl": (1, 12, 22), "minor": (2, 4, 9)}
+#: Une nouvelle attaque est proposée à chaque palier de niveau d'équipe.
+ATTACK_EVERY_LEVELS = 6
+WIN_PROB_SCALE = 4.0
+
+
+def phase_of(stage) -> str:
+    return stage[0]
+
+
+def stage_label(stage) -> str:
+    kind, value = stage
+    if kind == "regular":
+        return f"Split {value} — saison régulière"
+    if kind == "playoffs":
+        return f"Split {value} — playoffs"
+    if kind == "intl":
+        return value
+    return f"Mercato après le split {value}"
+
+
+# --------------------------------------------------------------------- Données
+def data_year() -> int | None:
+    """La dernière année avec des parties importées (2027 dès qu'elle existe)."""
+    return (Split.objects.filter(player_stats__games__gt=0).order_by("-year").values_list("year", flat=True)
+            .first())
+
+
+def build_pool(year: int) -> dict:
+    """Les joueurs de l'année : {"players": {id: {...}}, "teams": {...}, "coaches": [...]}.
+
+    - stat de base : rang parmi ceux de son poste (note de ses splits de
+      l'année, pondérée par les parties) étiré de 200 à 10 ;
+    - origine : « top » s'il a joué un international de Riot cette année,
+      « minor » hors des 4 ligues majeures, sinon « no_intl » ;
+    - équipes : celles des splits de ligue de l'année, avec leur ligue,
+      leur bilan et un rang (top : passées par un international)."""
+    events = League.objects.filter(riot_events_q())
+    majors = set(League.objects.filter(major_leagues_q()).values_list("pk", flat=True))
+    stats = (PlayerSplitStats.objects.filter(split__year=year, games__gt=0)
+             .exclude(split__league__in=events).select_related("player", "team", "split__league"))
+    acc = defaultdict(lambda: {"games": 0, "score": 0.0, "roles": defaultdict(int), "leagues": defaultdict(int),
+                               "team": None, "team_games": 0})
+    for s in stats:
+        a = acc[s.player_id]
+        a["player"] = s.player
+        a["games"] += s.games
+        a["score"] += s.score * s.games
+        a["roles"][s.role] += s.games
+        a["leagues"][s.split.league] += s.games
+        if s.team_id and s.games >= a["team_games"]:
+            a["team"], a["team_games"] = s.team, s.games
+    intl = set(GameAppearance.objects.filter(tournament__league__in=events, tournament__year=year)
+               .values_list("player_id", flat=True).distinct())
+    intl_teams = set(GameAppearance.objects.filter(tournament__league__in=events, tournament__year=year)
+                     .values_list("team_id", flat=True).distinct())
+    players = {}
+    for pid, a in acc.items():
+        role = max(a["roles"], key=a["roles"].get)
+        if role not in ROLES5 or a["games"] < 3:
+            continue
+        league = max(a["leagues"], key=a["leagues"].get)
+        origin = "top" if pid in intl else ("minor" if league.pk not in majors else "no_intl")
+        players[pid] = {"id": pid, "ign": a["player"].ign, "role": role, "score": a["score"] / a["games"],
+                        "origin": origin, "league": league.short_name or league.name,
+                        "team": a["team"].short_name or a["team"].name if a["team"] else "",
+                        "photo": _photo(a["player"])}
+    for role in ROLES5:
+        ranked = sorted((p for p in players.values() if p["role"] == role), key=lambda p: -p["score"])
+        for rank, p in enumerate(ranked):
+            p["base"] = R.base_from_rank(rank, len(ranked))
+    # Équipes et coachs.
+    team_rows = (PlayerSplitStats.objects.filter(split__year=year, team__isnull=False, games__gt=0)
+                 .exclude(split__league__in=events)
+                 .values("team_id", "team__name", "team__short_name", "split__league__short_name",
+                         "split__league__name")
+                 .annotate(games=Sum("games"), wins=Sum("wins")))
+    teams = {}
+    for row in team_rows:
+        t = teams.setdefault(row["team_id"], {
+            "id": row["team_id"], "name": row["team__name"], "short": row["team__short_name"] or row["team__name"],
+            "league": row["split__league__short_name"] or row["split__league__name"], "games": 0, "wins": 0})
+        t["games"] += row["games"]
+        t["wins"] += row["wins"]
+    for t in teams.values():
+        t["win_rate"] = t["wins"] / t["games"] if t["games"] else 0
+        t["tier"] = "top" if t["id"] in intl_teams else "mid"
+    coaches = [{"id": f"c{c.pk}", "name": c.name, "team_id": c.team_id}
+               for c in Coach.objects.filter(team_id__in=list(teams))]
+    covered = {c["team_id"] for c in coaches}
+    for t in teams.values():
+        if t["id"] not in covered:  # pas de coach connu : un coach générique
+            coaches.append({"id": f"t{t['id']}", "name": f"Staff de {t['short']}", "team_id": t["id"]})
+    ranked = sorted(coaches, key=lambda c: -teams[c["team_id"]]["win_rate"] if c["team_id"] in teams else 0)
+    for rank, c in enumerate(ranked):
+        c["base"] = R.base_from_rank(rank, len(ranked))
+        c["role"] = "Coach"
+        c["ign"] = c["name"]
+        c["origin"] = "top"  # un coach n'évolue pas
+        c["team"] = teams[c["team_id"]]["short"] if c["team_id"] in teams else ""
+    return {"players": players, "teams": teams, "coaches": {c["id"]: c for c in coaches}}
+
+
+def _photo(player) -> str:
+    try:
+        return player.photo.url if player.photo else ""
+    except ValueError:
+        return ""
+
+
+def team_choices() -> dict[str, list[dict]]:
+    """{ligue: [équipe]} pour l'écran de départ."""
+    year = data_year()
+    if year is None:
+        return {}
+    events = League.objects.filter(riot_events_q())
+    rows = (PlayerSplitStats.objects.filter(split__year=year, team__isnull=False, games__gt=0)
+            .exclude(split__league__in=events)
+            .values("team_id", "team__name", "team__short_name", "split__league__short_name").distinct())
+    out = defaultdict(dict)
+    for r in rows:
+        out[r["split__league__short_name"] or "?"][r["team_id"]] = {"id": r["team_id"], "name": r["team__name"],
+                                                                     "short": r["team__short_name"]}
+    order = ["LCK", "LPL", "LEC", "LCS"]
+    return {k: sorted(v.values(), key=lambda t: t["name"].lower())
+            for k, v in sorted(out.items(), key=lambda kv: (order.index(kv[0]) if kv[0] in order else 9, kv[0]))}
+
+
+# --------------------------------------------------------------------- Génération
+def generate_world(pool: dict, rng: random.Random) -> dict:
+    """Effectifs (sans doublon), type, talent et attaques de chaque équipe."""
+    teams = list(pool["teams"].values())
+    rng.shuffle(teams)
+    by_role = {r: [p["id"] for p in pool["players"].values() if p["role"] == r] for r in ROLES5}
+    for ids in by_role.values():
+        rng.shuffle(ids)
+    coaches = list(pool["coaches"])
+    rng.shuffle(coaches)
+    world = {}
+    for t in teams:
+        roster = {}
+        for role in ROLES5:
+            roster[role] = by_role[role].pop() if by_role[role] else None
+        roster["Coach"] = coaches.pop() if coaches else None
+        typ = rng.choice(R.TYPES)
+        world[str(t["id"])] = {
+            "id": t["id"], "name": t["name"], "short": t["short"], "league": t["league"], "tier": t["tier"],
+            "type": typ, "talent": rng.choice(list(R.TALENTS)), "moves": R.roll_moveset(rng, typ), "roster": roster,
+        }
+    free = {r: ids for r, ids in by_role.items()}
+    free["Coach"] = coaches
+    return {"teams": world, "free": free}
+
+
+def member_info(state: dict, member_id) -> dict:
+    if member_id is None:
+        return {"id": None, "ign": "Personne", "base": R.BASE_MIN, "origin": "top", "role": "", "team": "",
+                "photo": ""}
+    pool = state["pool"]
+    key = str(member_id)
+    return pool["players"].get(key) or pool["coaches"].get(key) or {"id": member_id, "ign": "?", "base": R.BASE_MIN}
+
+
+def make_state(pool: dict, team_id: int, seed: str, year: int) -> dict:
+    """L'état de départ d'une partie (sans base de données)."""
+    rng = random.Random(seed)
+    # Chaque partie a ses propres stats : l'estimation tirée des vrais
+    # résultats, plus une part de hasard (copie : le pool peut être partagé).
+    pool = {**pool,
+            "players": {k: {**v, "base": R.jitter_base(rng, v["base"])} for k, v in pool["players"].items()},
+            "coaches": {k: {**v, "base": R.jitter_base(rng, v["base"])} for k, v in pool["coaches"].items()}}
+    world = generate_world(pool, rng)
+    mine = world["teams"][str(team_id)]
+    members = {}
+    for role in R.MEMBERS:
+        pid = mine["roster"][role]
+        info = (pool["coaches"].get(pid) if role == "Coach" else pool["players"].get(pid)) or {}
+        count, low, high = EVOLUTIONS[info.get("origin", "top")] if role != "Coach" else (0, 0, 0)
+        members[role] = {"id": pid, "growth": round(rng.uniform(0.5, 1.6), 2), "item": None, "wins": 0,
+                         "evolutions": count, "threshold": rng.randint(low, high) if count else 0,
+                         "potential": round(rng.uniform(0.85, 1.15), 3)}
+    return {
+        "year": year, "n": 0, "pool": {"players": {str(k): v for k, v in pool["players"].items()},
+                                       "coaches": pool["coaches"]},
+        "world": world, "team": str(team_id), "league": mine["league"],
+        "me": {"members": members, "xp": R.xp_for(START_LEVEL), "money": 500, "items": [],
+               "moves": mine["moves"], "type": mine["type"], "talent": mine["talent"], "offer": None,
+               "trades": []},
+        "stage": 0, "plan": [], "pos": 0, "standings": None, "bracket": None, "match": None, "result": None,
+        "history": [], "placements": {}, "score": 0, "done": False,
+    }
+
+
+def new_run(user, team_id: int, seed: str | None = None) -> KaizoRun:
+    """Une nouvelle partie (la partie en cours est abandonnée)."""
+    year = data_year()
+    if year is None:
+        raise GameError("Pas encore de données pour générer une année.")
+    pool = build_pool(year)
+    if team_id not in pool["teams"]:
+        raise GameError("Cette équipe ne joue pas cette année.")
+    seed = seed or secrets.token_hex(8)
+    state = make_state(pool, team_id, seed, year)
+    with transaction.atomic():
+        KaizoRun.objects.filter(user=user, status=KaizoRun.Status.ACTIVE).update(status=KaizoRun.Status.ABANDONED)
+        run = KaizoRun.objects.create(user=user, seed=seed, team_name=state["world"]["teams"][str(team_id)]["name"],
+                                      state=state)
+    enter_stage(run)
+    run.save()
+    return run
+
+
+def active_run(user) -> KaizoRun | None:
+    return KaizoRun.objects.filter(user=user, status=KaizoRun.Status.ACTIVE).first()
+
+
+def rng_for(run: KaizoRun) -> random.Random:
+    run.state["n"] = run.state.get("n", 0) + 1
+    return random.Random(f"{run.seed}:{run.state['n']}")
+
+
+# --------------------------------------------------------------------- Camps
+def my_level(state: dict, role: str) -> int:
+    m = state["me"]["members"][role]
+    return R.level_from_xp(state["me"]["xp"] * m["growth"])
+
+
+def my_side(state: dict, events: dict | None = None) -> dict:
+    me = state["me"]
+    members = {}
+    items = {}
+    for role, m in me["members"].items():
+        members[role] = {"base": member_info(state, m["id"])["base"], "level": my_level(state, role)}
+        if m.get("item"):
+            items[role] = m["item"]
+    return {"members": members, "items": items, "events": events or {}, "talent": me["talent"],
+            "type": me["type"], "moves": me["moves"]}
+
+
+def stage_progress(state: dict) -> tuple[int, int]:
+    """(match n°, nombre de matchs) dans l'étape, pour la courbe des niveaux."""
+    kind = current_stage(state)[0]
+    if kind == "regular":
+        return state["pos"], max(1, len(state["plan"]))
+    if kind == "playoffs":
+        b = state.get("bracket") or {}
+        return b.get("round", 0), 3
+    ev = state.get("intl") or {}
+    if state["plan"] and state["plan"][state["pos"]].get("group"):
+        return state["pos"], 3 + len(ev.get("rounds") or ["SF", "F"])
+    return 3 + ev.get("round", 0), 3 + len(ev.get("rounds") or ["SF", "F"])
+
+
+def opponent_level(state: dict) -> float:
+    stage = current_stage(state)
+    low, high = LEVELS.get(tuple(stage), (START_LEVEL, START_LEVEL))
+    pos, total = stage_progress(state)
+    return low + (high - low) * min(1.0, pos / max(1, total - 1))
+
+
+def level_step(state: dict) -> float:
+    stage = current_stage(state)
+    low, high = LEVELS.get(tuple(stage), (START_LEVEL, START_LEVEL))
+    return (high - low) / max(1, stage_progress(state)[1] - 1)
+
+
+def opp_side(state: dict, team_key: str, level: float, rng: random.Random, items: list | None = None,
+             events: dict | None = None) -> dict:
+    team = state["world"]["teams"][team_key]
+    bonus = 3 if team["tier"] == "top" else 0
+    members = {}
+    for role in R.MEMBERS:
+        members[role] = {"base": member_info(state, team["roster"].get(role))["base"],
+                         "level": max(1, min(R.MAX_LEVEL, round(level + bonus + rng.uniform(-2, 2))))}
+    item_map = {}
+    for item in items or []:
+        role = R.ROLE_OF[item["stat"]]
+        item_map.setdefault(role, item)
+    return {"members": members, "items": item_map, "events": events or {}, "talent": team["talent"],
+            "type": team["type"], "moves": team["moves"]}
+
+
+def quick_side(state: dict, team_key: str, level: float) -> dict:
+    """Le camp d'une équipe pour les matchs simulés entre IA (sans aléa)."""
+    team = state["world"]["teams"][team_key]
+    members = {r: {"base": member_info(state, team["roster"].get(r))["base"], "level": level} for r in R.MEMBERS}
+    return {"members": members, "items": {}, "events": {}, "talent": team["talent"], "type": team["type"],
+            "moves": team["moves"]}
+
+
+def win_prob(state: dict, a: str, b: str, level: float, phase: str) -> float:
+    sa = R.strength(quick_side(state, a, level), phase)
+    sb = R.strength(quick_side(state, b, level), phase)
+    return 1 / (1 + math.exp(-(sa - sb) * WIN_PROB_SCALE))
+
+
+# --------------------------------------------------------------------- Étapes
+def current_stage(state: dict):
+    return YEAR[state["stage"]] if state["stage"] < len(YEAR) else None
+
+
+def league_teams(state: dict, league: str | None = None) -> list[str]:
+    league = league or state["league"]
+    return sorted(k for k, t in state["world"]["teams"].items() if t["league"] == league)
+
+
+def enter_stage(run: KaizoRun) -> None:
+    """Prépare l'étape courante : liste des matchs à jouer."""
+    state = run.state
+    stage = current_stage(state)
+    rng = rng_for(run)
+    state["pos"] = 0
+    state["plan"] = []
+    if stage is None:
+        finish(run)
+        return
+    kind, value = stage
+    low = LEVELS.get(tuple(stage), (None,))[0]
+    if low:
+        # L'intersaison et les entraînements : on n'arrive jamais trop loin derrière.
+        state["me"]["xp"] = max(state["me"]["xp"], R.xp_for(low))
+    if kind == "regular":
+        others = [k for k in league_teams(state) if k != state["team"]]
+        rng.shuffle(others)
+        state["plan"] = [{"opp": k, "bo": 3} for k in others[:MAX_REGULAR]]
+        state["standings"] = None
+    elif kind == "playoffs":
+        standings = regular_standings(state, rng)
+        state["standings"] = standings
+        size = 6 if len(standings) >= 8 else 4
+        seeds = [row["team"] for row in standings[:size]]
+        if state["team"] not in seeds:
+            state["placements"][f"split{value}"] = standings.index(
+                next(r for r in standings if r["team"] == state["team"])) + 1
+            state["result"] = {"kind": "skip", "text": f"{rank_text(state)} : pas de playoffs ce split."}
+            state["bracket"] = None
+            return
+        state["bracket"] = {"seeds": seeds, "round": 0, "alive": True}
+        plan_playoff_match(state, rng)
+    elif kind == "intl":
+        place = state["placements"].get(f"playoffs{YEAR[state['stage'] - 1][1]}")
+        if not place or place > QUALIFY[value]:
+            state["result"] = {"kind": "skip", "text": f"Pas qualifié pour {value}."}
+            return
+        field = intl_field(state, value, rng)
+        groups = rng.sample(field, min(3, len(field)))
+        state["intl"] = {"field": field, "group": groups, "group_wins": 0, "round": 0, "event": value}
+        state["plan"] = [{"opp": k, "bo": 3, "group": True} for k in groups]
+    elif kind == "mercato":
+        state["mercato"] = mercato_offers(state, rng)
+
+
+def rank_text(state: dict) -> str:
+    rows = state.get("standings") or []
+    rank = next((i for i, r in enumerate(rows, 1) if r["team"] == state["team"]), None)
+    return f"{rank}e de la saison régulière" if rank else "Saison terminée"
+
+
+def regular_standings(state: dict, rng: random.Random) -> list[dict]:
+    """Le classement de la saison : les matchs du joueur comptent tels quels,
+    les autres sont simulés selon la force des équipes."""
+    stage = YEAR[state["stage"] - 1]
+    level = LEVELS[tuple(stage)][1]
+    keys = league_teams(state)
+    wins = {k: 0 for k in keys}
+    played = {k: 0 for k in keys}
+    mine = state["team"]
+    my_results = {h["opp"]: h["won"] for h in state["history"] if h["stage"] == state["stage"] - 1}
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            if mine in (a, b):
+                other = b if a == mine else a
+                if other not in my_results:
+                    continue
+                winner = mine if my_results[other] else other
+            else:
+                winner = a if rng.random() < win_prob(state, a, b, level, "regular") else b
+            wins[winner] += 1
+            played[a] += 1
+            played[b] += 1
+    order = sorted(keys, key=lambda k: (-wins[k], rng.random()))
+    return [{"team": k, "wins": wins[k], "losses": played[k] - wins[k]} for k in order]
+
+
+def plan_playoff_match(state: dict, rng: random.Random) -> None:
+    """Le prochain match de playoffs du joueur (les autres sont simulés)."""
+    b = state["bracket"]
+    seeds = b["seeds"]
+    me = state["team"]
+    seed = seeds.index(me) + 1
+    stage = current_stage(state)
+    level = LEVELS[tuple(stage)][0]
+    if len(seeds) == 6:
+        rounds = (["QF", "SF", "F"] if seed > 2 else ["SF", "F"])
+    else:
+        rounds = ["SF", "F"]
+    name = rounds[b["round"]]
+    others = [s for s in seeds if s != me and s not in b.get("beaten", [])]
+    if name == "QF":
+        opp = seeds[{3: 5, 4: 4, 5: 3, 6: 2}[seed]]
+    elif name == "SF" and len(seeds) == 6 and seed <= 2:
+        # 1 contre le vainqueur de 4-5, 2 contre celui de 3-6.
+        pair = (seeds[3], seeds[4]) if seed == 1 else (seeds[2], seeds[5])
+        opp = pair[0] if rng.random() < win_prob(state, pair[0], pair[1], level, "playoffs") else pair[1]
+    else:
+        # L'adversaire sort des matchs simulés de l'autre côté du tableau : les plus forts passent plus souvent.
+        candidates = [s for s in others if s not in b.get("eliminated", [])] or others
+        weights = [math.exp(R.strength(quick_side(state, s, level), "playoffs") * 2) for s in candidates]
+        opp = rng.choices(candidates, weights=weights)[0]
+    b["name"] = name
+    state["plan"] = [{"opp": opp, "bo": 5, "round": name, "final": name == "F"}]
+    state["pos"] = 0
+
+
+def intl_field(state: dict, event: str, rng: random.Random) -> list[str]:
+    """Les qualifiés des autres ligues : les plus forts de chaque ligue (avec du hasard)."""
+    leagues = {t["league"] for t in state["world"]["teams"].values()} - {state["league"]}
+    level = LEVELS[("intl", event)][0]
+    field = []
+    for league in sorted(leagues):
+        keys = league_teams(state, league)
+        ranked = sorted(keys, key=lambda k: -(R.strength(quick_side(state, k, level)) + rng.gauss(0, 0.25)))
+        field += ranked[:PER_LEAGUE[event]]
+    # Les autres qualifiés de sa propre ligue.
+    own = [k for k in league_teams(state) if k != state["team"]]
+    ranked = sorted(own, key=lambda k: -(R.strength(quick_side(state, k, level)) + rng.gauss(0, 0.25)))
+    field += ranked[:PER_LEAGUE[event] - 1]
+    return field
+
+
+# --------------------------------------------------------------------- Match
+def next_match(state: dict) -> dict | None:
+    if state.get("match") or state.get("result") or state["pos"] >= len(state["plan"]):
+        return None
+    return state["plan"][state["pos"]]
+
+
+def opp_items(state: dict, planned: dict, rng: random.Random) -> list[dict]:
+    """Les objets de l'adversaire : les équipes de haut niveau en ont 1 ou 2,
+    et 6 en finale ; les autres en ont aux internationaux seulement."""
+    team = state["world"]["teams"][planned["opp"]]
+    progress = state["stage"] / len(YEAR)
+    strength = 1 + 0.5 * progress
+    kind = current_stage(state)[0]
+    if planned.get("final"):
+        count = 6 if team["tier"] == "top" else 3
+    elif team["tier"] == "top":
+        count = rng.randint(1, 2)
+    else:
+        count = 1 if kind == "intl" else 0
+    stats = rng.sample(list(R.STAT_LABELS), min(6, count))
+    items = []
+    for stat in stats:
+        item = R.roll_item(rng, strength)
+        name = next((n for n, s in R.ITEMS if s == stat), item["name"])
+        items.append({**item, "stat": stat, "name": name})
+    return items
+
+
+def start_match(run: KaizoRun) -> dict:
+    state = run.state
+    planned = next_match(state)
+    if planned is None:
+        raise GameError("Pas de match à jouer maintenant.")
+    rng = rng_for(run)
+    stage = current_stage(state)
+    level = opponent_level(state)
+    events_me, events_opp = R.roll_events(rng), R.roll_events(rng)
+    items = opp_items(state, planned, rng)
+    opp = opp_side(state, planned["opp"], level, rng, items, events_opp)
+    me = my_side(state, events_me)
+    phase = phase_of(stage)
+    state["match"] = {
+        "opp": planned["opp"], "bo": planned["bo"], "wins": [0, 0], "phase": phase,
+        "me_events": events_me, "opp_side": opp, "manche": R.new_manche(me, opp, phase), "log": [],
+        "lost": [False, False], "round": planned.get("round"), "final": planned.get("final", False),
+    }
+    return state["match"]
+
+
+def play(run: KaizoRun, move: int) -> dict:
+    """Un tour de combat avec l'attaque n° move."""
+    state = run.state
+    match = state.get("match")
+    if not match:
+        raise GameError("Aucun combat en cours.")
+    if not 0 <= move < len(state["me"]["moves"]):
+        raise GameError("Attaque inconnue.")
+    rng = rng_for(run)
+    me = my_side(state, match["me_events"])
+    opp = match["opp_side"]
+    manche = match["manche"]
+    log = R.play_turn(rng, manche, me, opp, move, match["phase"])
+    if manche["turn"] >= 60 and min(manche["hp"]) > 0:  # garde-fou : le plus de PV restants gagne
+        manche["hp"][1 if manche["hp"][0] / manche["max"][0] >= manche["hp"][1] / manche["max"][1] else 0] = 0
+    match["log"] = log
+    if min(manche["hp"]) <= 0:
+        winner = 0 if manche["hp"][1] <= 0 else 1
+        match["wins"][winner] += 1
+        match["lost"][1 - winner] = True
+        match["manche_over"] = "me" if winner == 0 else "opp"
+        needed = match["bo"] // 2 + 1
+        if max(match["wins"]) >= needed:
+            end_match(run, match["wins"][0] > match["wins"][1], rng)
+        else:
+            match["manche"] = R.new_manche(me, opp, match["phase"], match["lost"])
+    else:
+        match["manche_over"] = None
+    return match
+
+
+def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
+    """Récompenses, expérience, évolution, et la suite du calendrier."""
+    state = run.state
+    match = state["match"]
+    stage = current_stage(state)
+    phase = phase_of(stage)
+    me = state["me"]
+    gained = []
+    points = POINTS[phase] if won else 0
+    state["score"] += points
+    money = round(MONEY_BASE[phase] * (1.4 if won else 0.6) * rng.uniform(0.3, 1.8))
+    me["money"] += money
+    item = None
+    if rng.random() < ITEM_CHANCE[won]:
+        item = R.roll_item(rng, 1 + state["stage"] / len(YEAR))
+        me["items"].append(item)
+    # Expérience : de quoi suivre la courbe des adversaires en gagnant.
+    now = opponent_level(state)
+    step = max(0.5, level_step(state))
+    before_level = team_level_of(state)
+    me["xp"] += (R.xp_for(now + step) - R.xp_for(now)) * (1.4 if won else 0.9) * rng.uniform(0.85, 1.15)
+    if won:
+        for role, m in me["members"].items():
+            m["wins"] += 1
+            evolved = maybe_evolve(state, role, rng)
+            if evolved:
+                gained.append(evolved)
+    # Une nouvelle attaque à chaque palier de niveau.
+    level = team_level_of(state)
+    offer = None
+    if level // ATTACK_EVERY_LEVELS > before_level // ATTACK_EVERY_LEVELS and not me.get("offer"):
+        offer = R.roll_attack(rng, {m["name"] for m in me["moves"]}, me["type"])
+        me["offer"] = offer
+    opp = state["world"]["teams"][match["opp"]]
+    state["history"].append({"stage": state["stage"], "opp": match["opp"], "won": won, "wins": match["wins"],
+                             "phase": phase, "points": points})
+    state["result"] = {"kind": "match", "won": won, "wins": match["wins"], "opp": opp["name"], "points": points,
+                       "money": money, "item": item, "evolutions": gained, "offer": offer,
+                       "level": level, "level_before": before_level}
+    state["match"] = None
+    advance_after_match(state, won, rng)
+
+
+def team_level_of(state: dict) -> float:
+    roles = list(state["me"]["members"])
+    return sum(my_level(state, r) for r in roles) / len(roles)
+
+
+def advance_after_match(state: dict, won: bool, rng: random.Random) -> None:
+    kind, value = current_stage(state)
+    if kind == "regular":
+        state["pos"] += 1
+        if state["pos"] >= len(state["plan"]):
+            state["stage_done"] = True
+    elif kind == "playoffs":
+        b = state["bracket"]
+        opp = state["plan"][0]["opp"]
+        if not won:
+            place = {"QF": 5, "SF": 3, "F": 2}[b["name"]]
+            state["placements"][f"playoffs{value}"] = place
+            state["stage_done"] = True
+            state["result"]["note"] = f"Éliminés en {ROUND_LABELS[b['name']]}."
+        elif b["name"] == "F":
+            state["placements"][f"playoffs{value}"] = 1
+            state["stage_done"] = True
+            state["result"]["note"] = f"Champions du split {value} !"
+        else:
+            b.setdefault("beaten", []).append(opp)
+            b["round"] += 1
+            plan_playoff_match(state, rng)
+    elif kind == "intl":
+        ev = state["intl"]
+        if state["plan"][state["pos"]].get("group"):
+            ev["group_wins"] += 1 if won else 0
+            state["pos"] += 1
+            if state["pos"] >= len(state["plan"]):
+                if ev["group_wins"] >= 2:
+                    rounds = ["QF", "SF", "F"] if value == "Worlds" else ["SF", "F"]
+                    ev["rounds"] = rounds
+                    plan_intl_knockout(state, rng)
+                    state["result"]["note"] = f"Sortie de groupe ({ev['group_wins']} victoires) !"
+                else:
+                    state["stage_done"] = True
+                    state["result"]["note"] = f"Éliminés en phase de groupes ({ev['group_wins']} victoire(s))."
+        else:
+            if not won:
+                state["stage_done"] = True
+                state["result"]["note"] = f"Éliminés en {ROUND_LABELS[ev['rounds'][ev['round']]]} de {value}."
+            elif ev["round"] + 1 >= len(ev["rounds"]):
+                state["stage_done"] = True
+                state["placements"][value] = 1
+                state["result"]["note"] = f"Vainqueurs de {value} !"
+            else:
+                ev["round"] += 1
+                plan_intl_knockout(state, rng)
+
+
+ROUND_LABELS = {"QF": "quart de finale", "SF": "demi-finale", "F": "finale"}
+
+
+def plan_intl_knockout(state: dict, rng: random.Random) -> None:
+    ev = state["intl"]
+    name = ev["rounds"][ev["round"]]
+    level = LEVELS[("intl", ev["event"])][1]
+    beaten = {h["opp"] for h in state["history"] if h["stage"] == state["stage"]}
+    candidates = [k for k in ev["field"] if k not in beaten] or ev["field"]
+    weights = [math.exp(R.strength(quick_side(state, k, level), "intl") * (1 + ev["round"])) for k in candidates]
+    opp = rng.choices(candidates, weights=weights)[0]
+    state["plan"] = [{"opp": opp, "bo": 5, "round": name, "final": name == "F"}]
+    state["pos"] = 0
+
+
+def continue_run(run: KaizoRun) -> None:
+    """Après un résultat : on passe au match ou à l'étape suivante."""
+    state = run.state
+    if state.get("match"):
+        raise GameError("Termine d'abord le combat en cours.")
+    state["result"] = None
+    stage = current_stage(state)
+    if stage and stage[0] == "mercato" and state.get("mercato") is not None:
+        state["mercato"] = None
+        state["stage_done"] = True
+    if state.pop("stage_done", False) or (stage and stage[0] in ("playoffs", "intl") and not state["plan"]):
+        state["stage"] += 1
+        enter_stage(run)
+
+
+# --------------------------------------------------------------------- Évolution
+def maybe_evolve(state: dict, role: str, rng: random.Random) -> dict | None:
+    """Un joueur modeste évolue en un joueur d'équipe internationale du même
+    poste, après un nombre de victoires tiré au sort."""
+    m = state["me"]["members"][role]
+    if role == "Coach" or m["evolutions"] <= 0 or m["wins"] < m["threshold"]:
+        return None
+    candidates = [p for p in state["pool"]["players"].values()
+                  if p["role"] == role and p["origin"] == "top" and str(p["id"]) != str(m["id"])]
+    if not candidates:
+        return None
+    new = rng.choice(candidates)
+    old = member_info(state, m["id"])
+    # Pas de doublon : s'il jouait ailleurs, l'ancien joueur prend sa place.
+    for team in state["world"]["teams"].values():
+        if team["roster"].get(role) == new["id"]:
+            team["roster"][role] = m["id"]
+    free = state["world"]["free"].get(role, [])
+    if new["id"] in free:
+        free.remove(new["id"])
+        free.append(m["id"])
+    m["id"] = new["id"]
+    m["evolutions"] -= 1
+    m["wins"] = 0
+    count, low, high = EVOLUTIONS["minor" if m["evolutions"] else "top"]
+    m["threshold"] = rng.randint(low, high) if m["evolutions"] else 0
+    return {"role": role, "from": old["ign"], "to": new["ign"]}
+
+
+# --------------------------------------------------------------------- Mercato
+def price(base: float) -> int:
+    return int(round(PRICE_FACTOR * (base / 10) ** 2, -1))
+
+
+def mercato_offers(state: dict, rng: random.Random) -> list[dict]:
+    pool = []
+    for role, ids in state["world"]["free"].items():
+        pool += [(role, i) for i in ids]
+    picks = rng.sample(pool, min(MERCATO_OFFERS, len(pool)))
+    out = []
+    for role, pid in picks:
+        info = member_info(state, pid)
+        out.append({"role": role, "id": pid, "ign": info["ign"], "price": price(info["base"]),
+                    "potential": potential_range(info["base"], 1.0, rng.uniform(0.85, 1.15), role)})
+    return out
+
+
+def buy(run: KaizoRun, index: int) -> dict:
+    state = run.state
+    offers = state.get("mercato") or []
+    if not 0 <= index < len(offers):
+        raise GameError("Offre inconnue.")
+    stage = current_stage(state)
+    if stage[1] in state["me"]["trades"]:
+        raise GameError("Un seul échange par split.")
+    offer = offers[index]
+    me = state["me"]
+    if me["money"] < offer["price"]:
+        raise GameError("Pas assez d'argent pour ce joueur.")
+    rng = rng_for(run)
+    role = offer["role"]
+    old = me["members"][role]
+    free = state["world"]["free"][role]
+    free.remove(offer["id"])
+    free.append(old["id"])
+    info = member_info(state, offer["id"])
+    count, low, high = EVOLUTIONS[info.get("origin", "top")] if role != "Coach" else (0, 0, 0)
+    me["members"][role] = {"id": offer["id"], "growth": round(rng.uniform(0.5, 1.6), 2), "item": old.get("item"),
+                           "wins": 0, "evolutions": count, "threshold": rng.randint(low, high) if count else 0,
+                           "potential": round(rng.uniform(0.85, 1.15), 3)}
+    me["money"] -= offer["price"]
+    me["trades"].append(stage[1])
+    state["mercato"] = None
+    state["stage_done"] = True
+    continue_run(run)
+    return offer
+
+
+# --------------------------------------------------------------------- Objets et attaques
+def equip(run: KaizoRun, index: int, role: str) -> None:
+    me = run.state["me"]
+    if role not in me["members"] or not 0 <= index < len(me["items"]):
+        raise GameError("Objet ou poste inconnu.")
+    if run.state.get("match"):
+        raise GameError("Pas pendant un combat.")
+    item = me["items"].pop(index)
+    if me["members"][role].get("item"):
+        me["items"].append(me["members"][role]["item"])
+    me["members"][role]["item"] = item
+
+
+def answer_offer(run: KaizoRun, replace: int | None) -> None:
+    me = run.state["me"]
+    offer = me.get("offer")
+    if not offer:
+        raise GameError("Aucune attaque proposée.")
+    if replace is not None:
+        if not 0 <= replace < len(me["moves"]):
+            raise GameError("Attaque inconnue.")
+        me["moves"][replace] = offer
+    me["offer"] = None
+
+
+# --------------------------------------------------------------------- Fiche
+def potential_range(base: float, growth: float, noise: float, role: str) -> list[int]:
+    """L'estimation de la stat en fin d'année (niveau final probable),
+    sous forme de fourchette : un indice, jamais une certitude."""
+    stat = R.STAT_OF[role]
+    final_level = R.level_from_xp(R.xp_for(LEVELS[("intl", "Worlds")][1]) * growth)
+    value = R.stat_value(stat, base, final_level) * noise
+    return [max(1, int(value * 0.85)), int(value * 1.15) + 1]
+
+
+def team_sheet(state: dict) -> list[dict]:
+    me = state["me"]
+    out = []
+    for role in R.MEMBERS:
+        m = me["members"][role]
+        info = member_info(state, m["id"])
+        level = my_level(state, role)
+        stat = R.STAT_OF[role]
+        value = R.stat_value(stat, info["base"], level)
+        if m.get("item") and m["item"]["stat"] == stat:
+            value = int(value * (1 + m["item"]["pct"] / 100))
+        out.append({"role": role, "stat": stat, "stat_label": R.STAT_LABELS[stat], "ign": info["ign"],
+                    "team": info.get("team", ""), "photo": info.get("photo", ""), "level": level,
+                    "value": value, "growth": m["growth"], "item": m.get("item"),
+                    "potential": potential_range(info["base"], m["growth"], m.get("potential", 1.0), role),
+                    "evolutions": m["evolutions"], "wins": m["wins"], "threshold": m["threshold"],
+                    "origin": info.get("origin", "")})
+    return out
+
+
+def snapshot(state: dict) -> dict:
+    me = state["me"]
+    return {"members": team_sheet(state), "type": me["type"], "talent": me["talent"], "moves": me["moves"],
+            "items": me["items"], "placements": state["placements"], "league": state["league"]}
+
+
+# --------------------------------------------------------------------- Fin
+def finish(run: KaizoRun) -> None:
+    state = run.state
+    state["done"] = True
+    run.status = KaizoRun.Status.FINISHED
+    run.score = state["score"]
+    if getattr(run, "simulated", False):
+        return
+    best = KaizoRecord.objects.filter(user=run.user).first()
+    if best is None or run.score > best.score:
+        KaizoRecord.objects.update_or_create(user=run.user, defaults={
+            "score": run.score, "team_name": run.team_name, "summary": summary(state), "snapshot": snapshot(state),
+            "achieved_at": timezone.now()})
+
+
+def summary(state: dict) -> str:
+    p = state["placements"]
+    if p.get("Worlds") == 1:
+        return "Champions du monde"
+    titles = [k for k, v in p.items() if v == 1]
+    if titles:
+        return f"{len(titles)} titre(s)"
+    best = min((v for k, v in p.items() if k.startswith("playoffs")), default=None)
+    return f"Meilleure place en playoffs : {best}e" if best else "Pas de playoffs"
+
+
+def leaderboard(limit: int = 50):
+    return KaizoRecord.objects.select_related("user").order_by("-score", "achieved_at")[:limit]
+
+
+def give_up(run: KaizoRun) -> None:
+    """Abandonner la partie : son score compte quand même s'il bat le record."""
+    finish(run)

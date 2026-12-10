@@ -349,6 +349,30 @@ class LeaguepediaImporter:
                                           order_by="MS.DateTime_UTC")
         return rows
 
+    # ================================================================ Coachs
+    def import_coaches(self, teams) -> int:
+        """Les coachs actuels de ces équipes (table Players, rôle « Coach »),
+        pour le mode Kaizo. Un coach qui a changé d'équipe est déplacé."""
+        from .models import Coach
+
+        by_name = {t.name: t for t in teams}
+        saved = 0
+        for batch in chunked(list(by_name), 20):
+            rows = self.client.cargo(
+                tables="Players=P", fields="P.OverviewPage=OverviewPage,P.ID=IGN,P.Team=Team,P.Role=Role",
+                where=in_clause("P.Team", batch) + " AND P.Role LIKE '%Coach%' AND P.IsRetired != '1'",
+            )
+            for row in rows:
+                team = by_name.get(row.get("Team"))
+                page = row.get("OverviewPage")
+                if not page or team is None:
+                    continue
+                Coach.objects.update_or_create(overview_page=page, defaults={
+                    "name": row.get("IGN") or page, "team": team})
+                saved += 1
+        self.log(f"Coachs : {saved}")
+        return saved
+
     # ================================================================ Joueurs
     PLAYER_FIELDS = (
         "P.OverviewPage=OverviewPage,P.ID=IGN,P.Image=Image,P.Name=Name,P.NativeName=NativeName,"

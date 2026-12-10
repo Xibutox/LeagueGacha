@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import duel_views, faille_views, fantasy_views, quiz_views, tournament_views, views
+from . import duel_views, faille_views, fantasy_views, kaizo_views, quiz_views, tournament_views, views
 
 app_name = "cards"
 
@@ -39,6 +39,17 @@ urlpatterns = [
     path("equipes/semaine/", views.weekly_page, name="weekly"),
     path("equipes/semaine/reprendre/", views.weekly_reset, name="weekly_reset"),
     path("equipes/coeur/", views.supporter_set, name="supporter"),
+    path("kaizo/", kaizo_views.kaizo_home, name="kaizo"),
+    path("kaizo/nouvelle/", kaizo_views.kaizo_new, name="kaizo_new"),
+    path("kaizo/relancer/", kaizo_views.kaizo_reset, name="kaizo_reset"),
+    path("kaizo/terminer/", kaizo_views.kaizo_give_up, name="kaizo_give_up"),
+    path("kaizo/match/", kaizo_views.kaizo_match, name="kaizo_match"),
+    path("kaizo/combat/", kaizo_views.kaizo_combat, name="kaizo_combat"),
+    path("kaizo/attaque/", kaizo_views.kaizo_attack, name="kaizo_attack"),
+    path("kaizo/suite/", kaizo_views.kaizo_continue, name="kaizo_continue"),
+    path("kaizo/objet/", kaizo_views.kaizo_equip, name="kaizo_equip"),
+    path("kaizo/nouvelle-attaque/", kaizo_views.kaizo_offer, name="kaizo_offer"),
+    path("kaizo/mercato/", kaizo_views.kaizo_mercato, name="kaizo_mercato"),
     path("fantasy/", fantasy_views.fantasy_home, name="fantasy"),
     path("fantasy/<slug:slug>/", fantasy_views.fantasy_page, name="fantasy_comp"),
     path("fantasy/<slug:slug>/equipe/", fantasy_views.fantasy_save, name="fantasy_save"),

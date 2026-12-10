@@ -167,6 +167,10 @@ class TestEveryPage(PageSweep):
         "site:esport_scheduledmatch_add": (403,),
         "cards:fantasy": (200, 302),
         "cards:fantasy_save": (405,),
+        # Kaizo : les actions sont en POST ; le combat renvoie au hub sans match.
+        **{f"cards:kaizo_{n}": (405,) for n in ("new", "reset", "give_up", "match", "continue", "equip",
+                                               "offer", "mercato", "attack")},
+        "cards:kaizo_combat": (200, 302),
     }
 
     def value_for(self, url_name, argument, records):

@@ -388,3 +388,22 @@ class ScheduledMatch(models.Model):
 
     def __str__(self):
         return f"{self.team1} – {self.team2} ({self.start:%d/%m %H:%M})" if self.start else self.match_id
+
+
+class Coach(models.Model):
+    """Un coach (table Players de Leaguepedia, rôle « Coach ») et son équipe
+    actuelle : il donne les PV d'une équipe du mode Kaizo."""
+
+    overview_page = models.CharField("page Leaguepedia", max_length=255, unique=True)
+    name = models.CharField("nom", max_length=200)
+    team = models.ForeignKey(Team, verbose_name="équipe", on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="coaches")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "coach"
+        verbose_name_plural = "coachs"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
