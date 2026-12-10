@@ -25,13 +25,21 @@ MEMBERS = ["Top", "Jungle", "Mid", "Bot", "Support", "Coach"]
 BASE_MIN, BASE_MAX = 10, 200
 MAX_LEVEL = 100
 
-#: Les icônes des postes, celles du client de LoL (Community Dragon) ; le
-#: coach prend l'icône « tous les postes ».
+#: Les icônes des postes, celles du client de LoL (Community Dragon). LoL n'en
+#: a pas pour le coach : un micro-casque, dessiné dans le même style.
+COACH_ICON = ("data:image/svg+xml,"
+              "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23c8c3b4' "
+              "stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E"
+              "%3Cpath d='M6 17v-2a10 10 0 0 1 20 0v2'/%3E"
+              "%3Crect x='4' y='16' width='6' height='9' rx='2' fill='%23c8c3b4'/%3E"
+              "%3Crect x='22' y='16' width='6' height='9' rx='2' fill='%23c8c3b4'/%3E"
+              "%3Cpath d='M25 25c0 3-3 4-7 4'/%3E%3Crect x='14' y='27.4' width='5' height='3.2' rx='1.6' "
+              "fill='%23c8c3b4' stroke='none'/%3E%3C/svg%3E")
 ROLE_ICON_URL = ("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-clash/global/default/assets/images/"
                  "position-selector/positions/icon-position-{}.png")
 ROLE_ICONS = {role: ROLE_ICON_URL.format(key) for role, key in
               {"Top": "top", "Jungle": "jungle", "Mid": "middle", "Bot": "bottom", "Support": "utility",
-               "Coach": "fill"}.items()}
+               }.items()} | {"Coach": COACH_ICON}
 
 
 def base_from_rank(rank: int, count: int) -> int:
