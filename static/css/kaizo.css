@@ -52,7 +52,9 @@
 .kz-sheet th, .kz-sheet td { padding: 7px 8px; border-bottom: 1px solid var(--steel); text-align: left; }
 .kz-sheet thead th { color: var(--muted); font: 600 .85rem/1 var(--display); }
 .kz-sheet .num { text-align: right; font-variant-numeric: tabular-nums; }
-.kz-evo-hint { margin-left: 6px; font-size: .75rem; color: var(--gold); }
+.kz-evo-hint { display: grid; gap: 3px; max-width: 220px; margin-top: 3px; font: 400 .75rem/1.3 var(--body, inherit); color: var(--gold); }
+.kz-evo-bar { display: block; height: 4px; background: var(--abyss); border: 1px solid var(--steel); }
+.kz-evo-bar span { display: block; height: 100%; max-width: 100%; background: var(--gold); }
 .kz-moves, .kz-items, .kz-mercato { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 .kz-items li, .kz-mercato li { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
   padding: 6px 0; border-bottom: 1px solid var(--steel); }

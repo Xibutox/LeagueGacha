@@ -153,7 +153,10 @@
         <tr>
           <td><span class="kz-role"><img src="{{ role_icons|get:m.role }}" alt="" width="16" height="16">{{ m.role }}</span></td>
           <th scope="row">{{ m.ign }} <span class="muted small">{{ m.team }}</span>
-            {% if m.evolutions %}<span class="kz-evo-hint" title="Évolue après {{ m.threshold }} victoires">évolue ({{ m.wins }}/?)</span>{% endif %}</th>
+            {% if m.evolutions %}<span class="kz-evo-hint">
+              <span>Évolue à {{ m.threshold }} victoire{{ m.threshold|pluralize }} : {{ m.wins }}/{{ m.threshold }}{% if m.evolutions > 1 %} · {{ m.evolutions }} évolutions possibles{% endif %}</span>
+              <span class="kz-evo-bar" role="progressbar" aria-label="Victoires avant l'évolution de {{ m.ign }}" aria-valuemin="0" aria-valuemax="{{ m.threshold }}" aria-valuenow="{{ m.wins }}"><span style="width: {% widthratio m.wins m.threshold 100 %}%"></span></span>
+            </span>{% endif %}</th>
           <td>{{ m.stat_label }}</td>
           <td class="num">{{ m.level }}</td>
           <td class="num"><b>{{ m.value }}</b></td>
@@ -242,6 +245,7 @@
       <li>Certaines attaques ont un effet secondaire (Poison, Brûlure, Paralysie, Sommeil, Gel, Confusion), en échange de dégâts et de précision en moins. Un seul statut à la fois ; tout s'efface à la manche suivante.</li>
       <li>Ton carnet : un + ou un − sur chaque joueur adverse et une note par équipe, gardés toute l'année pour préparer les revanches.</li>
       <li>Objets tenus : un seul à la fois pour toute l'équipe, trouvés au hasard après un match. Certains sont bons, beaucoup ne servent que dans certaines situations, et quelques-uns sont piégés. Les grandes équipes en tiennent un aux internationaux et en finale, caché jusqu'à ce qu'il agisse.</li>
+      <li>Évolution : un joueur d'une équipe sans international évolue une fois, un joueur de ligue mineure deux fois, en un joueur d'une grande équipe du même poste, après un nombre de victoires tiré au sort et affiché dans ta feuille d'équipe.</li>
       <li>Types en cycle : Agressif bat Macro, Macro bat Mental, Mental bat Mécanique, Mécanique bat Défensif, Défensif bat Agressif (×2 ; ×0,5 dans l'autre sens).</li>
       <li>Même type que ton équipe : ×1,5. Coup critique : ×1,5.</li>
       <li>Saison régulière en Bo3, playoffs et phase finale des internationaux en Bo5.</li>
