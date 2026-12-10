@@ -143,9 +143,9 @@ def _download_images(session, version: str, items: list[dict], log) -> int:
 
     for item in items:
         save(f"item:{item['id']}", f"faille/items/{item['id']}.png", f"{DDRAGON}/cdn/{version}/img/item/{item['id']}.png")
-    from .kaizo_rules import HELD  # les objets tenus du mode Kaizo réutilisent ces icônes
+    from .kaizo_rules import HELD, ITEM_ICON  # le mode Kaizo réutilise ces icônes
 
-    for lol in sorted({h["lol"] for h in HELD.values()} - {str(i["id"]) for i in items}):
+    for lol in sorted(({h["lol"] for h in HELD.values()} | set(ITEM_ICON.values())) - {str(i["id"]) for i in items}):
         save(f"item:{lol}", f"faille/items/{lol}.png", f"{DDRAGON}/cdn/{version}/img/item/{lol}.png")
     for code, aug in R.AUGMENTS.items():
         save(f"augment:{code}", f"faille/augments/{aug['icon']}", R.augment_icon(code))

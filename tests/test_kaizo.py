@@ -360,3 +360,11 @@ def test_held_catalog_has_lol_icons(db):
     catalog = kaizo.held_catalog()
     assert catalog["restes"]["icon"].endswith("/img/item/3083.png")
     assert set(R.ROLE_ICONS) == set(R.MEMBERS)
+
+
+def test_equipment_items_get_a_matching_lol_icon(db):
+    icons = kaizo.item_icons()
+    assert set(icons) == set(R.STAT_LABELS)
+    assert icons["spe"].endswith("/img/item/1001.png")  # la vitesse : des bottes
+    assert icons["atk"].endswith("/img/item/1038.png")  # l'Attaque : une épée
+    assert {stat for _, stat in R.ITEMS} <= set(R.ITEM_ICON)

@@ -186,3 +186,6 @@
 .kz-panel .kz-mark { width: 26px; height: 24px; font-size: .9rem; }
 .kz-found img { vertical-align: -6px; margin-right: 4px; border: 1px solid #c8aa6e; }
 .kz-offer-card { max-width: 420px; margin-bottom: 10px; }
+.kz-item-icon { vertical-align: -6px; border: 1px solid #c8aa6e; }
+.kz-panel-item { display: flex; align-items: center; gap: 4px; }
+.kz-panel-item img { border: 1px solid #c8aa6e; }

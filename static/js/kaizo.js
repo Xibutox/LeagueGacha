@@ -61,7 +61,7 @@
     me.sheet.forEach(function (r) {
       var who = el("td", {}, [roleTag(r.role), el("br"), el("span", { class: "small", text: r.ign })]);
       var stat = el("td", { class: "small" }, [r.stat,
-        r.item ? el("span", { class: "kz-panel-note", text: r.item }) : null,
+        r.item ? el("span", { class: "kz-panel-note kz-panel-item" }, [r.item_icon ? el("img", { src: r.item_icon, alt: "", width: "16", height: "16" }) : null, r.item]) : null,
         r.event ? el("span", { class: "kz-panel-note " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null]);
       body.appendChild(el("tr", {}, [who, stat, el("td", { class: "num", text: String(r.level) }), el("td", { class: "num", text: String(r.value) })]));
     });

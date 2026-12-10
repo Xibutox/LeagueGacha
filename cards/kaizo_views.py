@@ -72,7 +72,7 @@ def kaizo_home(request):
         "round_label": kaizo.ROUND_LABELS.get((planned or {}).get("round"), ""),
         "items": [{**item, "label": R.STAT_LABELS[item["stat"]], "role": R.ROLE_OF[item["stat"]]} for item in me["items"]],
         "result_item_label": R.STAT_LABELS.get(((state.get("result") or {}).get("item") or {}).get("stat"), ""),
-        "role_icons": R.ROLE_ICONS,
+        "role_icons": R.ROLE_ICONS, "item_icons": kaizo.item_icons(),
     })
     held = kaizo.held_catalog()
     ctx.update({
@@ -198,10 +198,12 @@ def battle_payload(run: KaizoRun) -> dict:
     side = kaizo.my_side(state, match["me_events"])
     values = R.battle_stats(side, match["phase"])
     sheet = []
+    item_icons = kaizo.item_icons()
     for row in kaizo.team_sheet(state):
         event = match["me_events"].get(row["role"])
         sheet.append({"role": row["role"], "ign": row["ign"], "level": row["level"], "stat": row["stat_label"],
                       "value": int(values[row["stat"]]), "item": row["item"]["name"] if row["item"] else "",
+                      "item_icon": item_icons.get(row["item"]["stat"], "") if row["item"] else "",
                       "event": event})
     scout = kaizo.scouting(state, match["opp"])
     roster = [{**row, "event": match["opp_side"]["events"].get(row["role"])} for row in scout["roster"]]

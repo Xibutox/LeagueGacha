@@ -56,7 +56,7 @@
       <ul class="kz-rewards">
         {% if result.points %}<li>+{{ result.points }} point{{ result.points|pluralize }}</li>{% endif %}
         <li>+{{ result.money }} $</li>
-        {% if result.item %}<li>Objet : {{ result.item.name }} (+{{ result.item.pct }} % {{ result_item_label }})</li>{% endif %}
+        {% if result.item %}<li class="kz-found"><img src="{{ item_icons|get:result.item.stat }}" alt="" width="24" height="24"> Objet : {{ result.item.name }} (+{{ result.item.pct }} % {{ result_item_label }})</li>{% endif %}
         {% if result_held %}<li class="kz-found"><img src="{{ result_held.icon }}" alt="" width="24" height="24"> Objet tenu trouvé : <b>{{ result_held.name }}</b> <span class="muted small">{{ result_held.text }}</span></li>{% endif %}
         {% for e in result.evolutions %}<li class="kz-evo">{{ e.from }} évolue en {{ e.to }} !</li>{% endfor %}
         {% if result.offer %}<li>Nouvelle attaque disponible : {{ result.offer.name }}</li>{% endif %}
@@ -158,7 +158,7 @@
           <td class="num">{{ m.level }}</td>
           <td class="num"><b>{{ m.value }}</b></td>
           <td class="muted">{{ m.potential.0 }}–{{ m.potential.1 }}</td>
-          <td>{% if m.item %}{{ m.item.name }} <span class="muted small">+{{ m.item.pct }} %{% if m.item.stat != m.stat %} (sans effet ici){% endif %}</span>{% endif %}</td>
+          <td>{% if m.item %}<img class="kz-item-icon" src="{{ item_icons|get:m.item.stat }}" alt="" width="22" height="22"> {{ m.item.name }} <span class="muted small">+{{ m.item.pct }} %{% if m.item.stat != m.stat %} (sans effet ici){% endif %}</span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
@@ -193,7 +193,7 @@
       <ul class="kz-items">
         {% for item in items %}
           <li>
-            <span><b>{{ item.name }}</b> <span class="muted small">+{{ item.pct }} % {{ item.label }} (pour le {{ item.role }})</span></span>
+            <span><img class="kz-item-icon" src="{{ item_icons|get:item.stat }}" alt="" width="28" height="28"> <b>{{ item.name }}</b> <span class="muted small">+{{ item.pct }} % {{ item.label }} (pour le {{ item.role }})</span></span>
             <form method="post" action="{% url 'cards:kaizo_equip' %}" class="kz-inline">{% csrf_token %}
               <input type="hidden" name="item" value="{{ forloop.counter0 }}">
               <label class="sr-only" for="kz-equip-{{ forloop.counter0 }}">Équiper sur</label>

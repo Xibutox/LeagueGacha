@@ -234,6 +234,11 @@ ITEMS = [
 ]
 
 
+#: L'icône d'un objet d'équipement selon sa stat : un objet de base de LoL
+#: qui donne la même chose (vitesse = bottes, Attaque = épée…).
+ITEM_ICON = {"atk": "1038", "spa": "1058", "def": "1031", "spd": "1057", "spe": "1001", "hp": "1011"}
+
+
 def roll_item(rng: random.Random, strength: float = 1.0) -> dict:
     """Un objet : +X % à une stat (X de 5 à 25 %, plus fort avec strength)."""
     name, stat = rng.choice(ITEMS)
@@ -294,8 +299,8 @@ HELD = {
     "vulne_assurance": {"name": "Vulné-Assurance", "lol": "3053", "kind": "risque",
                         "text": "Touchée par un coup super efficace : Attaque et Attaque spéciale ×2 jusqu'à "
                                 "la fin de la manche (une fois)."},
-    "balle_fer": {"name": "Balle Fer", "lol": "3084", "kind": "mauvais", "text": "Vitesse ×0,5."},
-    "ralentiqueue": {"name": "Ralentiqueue", "lol": "3116", "kind": "mauvais",
+    "balle_fer": {"name": "Balle Fer", "lol": "3116", "kind": "mauvais", "text": "Vitesse ×0,5."},
+    "ralentiqueue": {"name": "Ralentiqueue", "lol": "3084", "kind": "mauvais",
                      "text": "Attaque toujours en dernier. Utile seulement avec la Lentille Zoom… qu'on ne peut "
                              "pas tenir en même temps."},
     "piquants": {"name": "Piquants", "lol": "3076", "kind": "mauvais", "text": "Perd 1/8 des PV max à chaque tour."},

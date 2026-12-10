@@ -870,9 +870,9 @@ def equip(run: KaizoRun, index: int, role: str) -> None:
 DDRAGON_FALLBACK = "16.24.1"
 
 
-def held_catalog() -> dict:
-    """Les objets tenus, avec l'URL de l'icône de leur objet de LoL : la copie
-    locale de la Faille si elle existe, sinon Data Dragon."""
+def lol_icon_urls(ids) -> dict:
+    """{id d'objet de LoL: URL de son icône} : la copie locale de la Faille
+    si elle existe, sinon Data Dragon."""
     from esport.storage import game_storage
 
     from .models import FailleData
@@ -880,12 +880,20 @@ def held_catalog() -> dict:
     rows = {row.key: row for row in FailleData.objects.filter(key__in=["items", "images"])}
     version = getattr(rows.get("items"), "version", "") or DDRAGON_FALLBACK
     images = getattr(rows.get("images"), "data", None) or {}
-    out = {}
-    for key, item in R.HELD.items():
-        local = images.get(f"item:{item['lol']}")
-        out[key] = {**item, "id": key, "icon": game_storage().url(local) if local else
-                    f"https://ddragon.leagueoflegends.com/cdn/{version}/img/item/{item['lol']}.png"}
-    return out
+    return {lol: (game_storage().url(images[f"item:{lol}"]) if images.get(f"item:{lol}") else
+                  f"https://ddragon.leagueoflegends.com/cdn/{version}/img/item/{lol}.png") for lol in set(ids)}
+
+
+def held_catalog() -> dict:
+    """Les objets tenus, avec l'icône de leur objet de LoL."""
+    icons = lol_icon_urls(h["lol"] for h in R.HELD.values())
+    return {key: {**item, "id": key, "icon": icons[item["lol"]]} for key, item in R.HELD.items()}
+
+
+def item_icons() -> dict:
+    """{stat: URL} : l'icône des objets d'équipement, selon leur stat."""
+    icons = lol_icon_urls(R.ITEM_ICON.values())
+    return {stat: icons[lol] for stat, lol in R.ITEM_ICON.items()}
 
 
 def hold(run: KaizoRun, item: str) -> None:
