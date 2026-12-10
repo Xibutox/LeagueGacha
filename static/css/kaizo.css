@@ -191,3 +191,37 @@
 .kz-item-icon { vertical-align: -6px; border: 1px solid #c8aa6e; }
 .kz-panel-item { display: flex; align-items: center; gap: 4px; }
 .kz-panel-item img { border: 1px solid #c8aa6e; }
+/* Relancer / terminer : en rouge, en haut à droite, toujours confirmés. */
+.kz-runbar { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; align-self: flex-start; }
+.kz-red { --btn: #b4232f; --btn-text: #fff; }
+.kz-red:focus-visible, .kz-confirm .btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.kz-combat-head { display: flex; justify-content: flex-end; max-width: 1320px; margin: 0 auto 12px; }
+.kz-confirm { max-width: 440px; padding: 22px 24px; color: var(--text); background: var(--rift-2);
+  border: 1px solid #b4232f; box-shadow: 0 20px 60px rgb(0 0 0 / .6); }
+.kz-confirm::backdrop { background: rgb(4 8 16 / .7); }
+.kz-confirm h2 { margin: 0 0 8px; font-size: 1.3rem; }
+.kz-confirm p { margin: 0 0 18px; color: var(--muted); }
+.kz-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+/* Confort : raccourcis, vitesse, efficacité */
+.kz-key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-right: 8px; padding: 0 4px;
+  font: 700 .75rem/1 var(--display); color: var(--text); background: rgb(0 0 0 / .35); border: 1px solid rgb(255 255 255 / .25);
+  border-radius: 4px; }
+.kz-move-top b { margin-right: auto; }
+.kz-eff { justify-self: start; padding: 1px 8px; border-radius: 999px; font: 700 .75rem/1.5 var(--display); }
+.kz-eff.is-super { color: #10131c; background: #7be0a1; }
+.kz-eff.is-weak { color: #fff; background: rgb(0 0 0 / .4); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3); }
+.kz-comfort { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin: -6px 0 12px; }
+.kz-speed { display: inline-flex; align-items: center; gap: 4px; }
+.kz-speed span { margin-right: 4px; }
+.kz-speed button { padding: 4px 10px; font: 600 .82rem/1.2 var(--display); color: var(--muted); background: var(--abyss);
+  border: 1px solid var(--steel); cursor: pointer; }
+.kz-speed button[aria-pressed="true"] { color: #04202a; background: var(--hextech); border-color: var(--hextech); }
+.kz-speed button:focus-visible { outline: 2px solid var(--hextech); outline-offset: 2px; }
+.kz-keys { margin: 0; }
+.kz-keys kbd { padding: 0 5px; font: 600 .75rem/1.5 var(--display); border: 1px solid var(--steel); border-radius: 3px; }
+.kz-log { cursor: pointer; }
+@media (hover: none) { .kz-keys { display: none; } }
+.kz-enter { margin-left: 6px; padding: 1px 5px; font: 600 .7rem/1.3 var(--display); border: 1px solid currentColor;
+  border-radius: 3px; opacity: .7; }
+@media (hover: none) { .kz-enter { display: none; } }
+.kz-log:empty::before { content: "Choisis une attaque pour lancer le tour."; color: var(--muted); }

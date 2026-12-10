@@ -1,0 +1,25 @@
+{# Relancer ou terminer la partie : toujours en haut à droite, en rouge, avec une confirmation. #}
+<div class="kz-runbar" role="group" aria-label="Partie en cours">
+  <button type="button" class="btn btn-small kz-red" data-kz-confirm="kz-confirm-reset">Relancer l'année</button>
+  <button type="button" class="btn btn-small kz-red" data-kz-confirm="kz-confirm-end">Terminer la partie</button>
+</div>
+<dialog class="kz-confirm" id="kz-confirm-reset" aria-labelledby="kz-confirm-reset-title">
+  <form method="post" action="{% url 'cards:kaizo_reset' %}">{% csrf_token %}
+    <h2 id="kz-confirm-reset-title">Relancer l'année ?</h2>
+    <p>Joueurs, coach, type, talent et attaques sont retirés au sort. La partie en cours est perdue et son score n'est pas enregistré.</p>
+    <div class="kz-confirm-actions">
+      <button type="button" class="btn btn-ghost" data-kz-cancel autofocus>Annuler</button>
+      <button class="btn kz-red">Oui, tout relancer</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="kz-confirm" id="kz-confirm-end" aria-labelledby="kz-confirm-end-title">
+  <form method="post" action="{% url 'cards:kaizo_give_up' %}">{% csrf_token %}
+    <h2 id="kz-confirm-end-title">Terminer la partie ?</h2>
+    <p>La partie s'arrête ici. Ton score actuel ({{ state.score }} point{{ state.score|pluralize }}) est enregistré s'il bat ton record.</p>
+    <div class="kz-confirm-actions">
+      <button type="button" class="btn btn-ghost" data-kz-cancel autofocus>Annuler</button>
+      <button class="btn kz-red">Oui, terminer</button>
+    </div>
+  </form>
+</dialog>

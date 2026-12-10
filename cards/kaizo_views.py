@@ -260,7 +260,8 @@ def kaizo_combat(request):
     run = kaizo.active_run(request.user)
     if run is None or not run.state.get("match"):
         return redirect("cards:kaizo")
-    return render(request, "cards/kaizo_combat.html", {"payload": battle_payload(run), "note_max": kaizo.NOTE_MAX})
+    return render(request, "cards/kaizo_combat.html", {"payload": battle_payload(run), "note_max": kaizo.NOTE_MAX,
+                                                       "run": run, "state": run.state})
 
 
 @_action

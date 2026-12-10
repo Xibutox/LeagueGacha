@@ -2,6 +2,7 @@
 {% load static %}
 {% block title %}Combat — Kaizo — LeagueGacha{% endblock %}
 {% block content %}
+<div class="kz-combat-head">{% include "cards/_kaizo_runbar.html" %}</div>
 <div class="kz-battle-layout" id="kz-battle" data-attack-url="{% url 'cards:kaizo_attack' %}" data-note-url="{% url 'cards:kaizo_note' %}">
   <aside class="kz-panel is-me" aria-labelledby="kz-me-panel-title">
     <h2 id="kz-me-panel-title">Ton équipe</h2>
@@ -30,7 +31,16 @@
         <div class="small"><b id="kz-me-hptext"></b> <span class="muted" id="kz-me-info"></span></div>
       </div>
     </div>
-    <div class="kz-log" id="kz-log" aria-live="polite"></div>
+    <div class="kz-log" id="kz-log" aria-live="polite" title="Clique pour passer l'animation"></div>
+    <div class="kz-comfort">
+      <div class="kz-speed" role="group" aria-label="Vitesse du combat">
+        <span class="small muted">Vitesse</span>
+        <button type="button" data-kz-speed="normal" aria-pressed="true">Normale</button>
+        <button type="button" data-kz-speed="rapide" aria-pressed="false">Rapide</button>
+        <button type="button" data-kz-speed="instant" aria-pressed="false">Instantanée</button>
+      </div>
+      <p class="small muted kz-keys"><kbd>1</kbd>–<kbd>4</kbd> attaquer · <kbd>Espace</kbd> passer l'animation · <kbd>Entrée</kbd> continuer</p>
+    </div>
     <div class="kz-movegrid" id="kz-moves"></div>
     <div class="kz-end" id="kz-end" hidden>
       <p id="kz-end-text"></p>
@@ -65,4 +75,4 @@
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo.js' %}?v=39" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=41" defer></script><script src="{% static 'js/kaizo.js' %}?v=41" defer></script>{% endblock %}

@@ -8,6 +8,7 @@
     <p>Une année d'esport avec une équipe dont tout est tiré au sort : joueurs, coach, type, talent, attaques.
       Combats à la Pokémon, trois splits, trois internationaux. Relance autant que tu veux.</p>
   </div>
+  {% if run %}{% include "cards/_kaizo_runbar.html" %}{% endif %}
 </div>
 
 <div class="kz-grid">
@@ -64,7 +65,7 @@
     {% endif %}
     {% if result.note %}<p><b>{{ result.note }}</b></p>{% endif %}
     {% if result.text %}<p>{{ result.text }}</p>{% endif %}
-    <form method="post" action="{% url 'cards:kaizo_continue' %}">{% csrf_token %}<button class="btn btn-gold">Continuer</button></form>
+    <form method="post" action="{% url 'cards:kaizo_continue' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Continuer <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
   </section>
   {% endif %}
 
@@ -115,7 +116,7 @@
           {% if opp.tier == "top" %}<span class="muted small">grande équipe</span>{% endif %}
           {% if scout.wins or scout.losses %}<span class="small">Déjà affrontée : {{ scout.wins }} victoire{{ scout.wins|pluralize }}, {{ scout.losses }} défaite{{ scout.losses|pluralize }}</span>{% endif %}</p>
       </div>
-      <form method="post" action="{% url 'cards:kaizo_match' %}" class="kz-next-play">{% csrf_token %}<button class="btn btn-gold">Jouer le match</button></form>
+      <form method="post" action="{% url 'cards:kaizo_match' %}" class="kz-next-play" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Jouer le match <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
     </div>
     <h3 class="kz-notes-title">Ton carnet sur {{ opp.short }}</h3>
     <ul class="kz-notes">
@@ -219,10 +220,6 @@
   </section>
   {% endif %}
 
-  <div class="kz-actions">
-    <form method="post" action="{% url 'cards:kaizo_reset' %}" onsubmit="return confirm('Tout retirer au sort ? La partie en cours sera perdue.')">{% csrf_token %}<button class="btn">Relancer l'année</button></form>
-    <form method="post" action="{% url 'cards:kaizo_give_up' %}" onsubmit="return confirm('Terminer la partie maintenant ? Ton score sera enregistré.')">{% csrf_token %}<button class="btn">Terminer ici</button></form>
-  </div>
 {% endif %}
 </div>
 
@@ -255,3 +252,4 @@
 </aside>
 </div>
 {% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=41" defer></script>{% endblock %}

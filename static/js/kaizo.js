@@ -8,8 +8,16 @@
   var state = JSON.parse(document.getElementById("kz-payload").textContent);
   var effects = state.effects || {};
   var csrf = document.querySelector("input[name=csrfmiddlewaretoken]").value;
-  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var STEP = still ? 900 : 1150;
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // La vitesse du journal : normale, rapide ou instantanée (gardée d'une visite à l'autre).
+  var SPEEDS = { normal: 1150, rapide: 520, instant: 0 };
+  var speed = "normal";
+  try { speed = window.localStorage.getItem("kz-speed") || (reduced ? "rapide" : "normal"); } catch (e) { /* stockage indisponible */ }
+  if (!(speed in SPEEDS)) speed = "normal";
+  var skipping = false;
+  var still = reduced;
+  function step() { return skipping ? 0 : SPEEDS[speed]; }
+  function animated() { return !reduced && !skipping && speed !== "instant"; }
   var busy = false;
 
   function $(id) { return document.getElementById(id); }
@@ -163,6 +171,14 @@
     return el("span", { class: "kz-cat", title: physical ? "Physique" : "Spéciale" }, [icon,
       el("span", { class: "sr-only", text: physical ? "Physique" : "Spéciale" })]);
   }
+  // L'efficacité contre l'adversaire, comme dans les Pokémon récents.
+  function effBadge(type) {
+    if (!state.opp || !state.types) return null;
+    var x = typeMult(type, state.opp.type);
+    if (x === 1) return null;
+    return el("span", { class: "kz-eff " + (x > 1 ? "is-super" : "is-weak"),
+                        text: x > 1 ? "Super efficace ×2" : "Pas très efficace ×0,5" });
+  }
   function renderMoves() {
     var box = $("kz-moves");
     box.textContent = "";
@@ -175,11 +191,13 @@
       var locked = lock !== null && lock !== undefined && lock !== i;
       var b = el("button", { type: "button", class: "kz-move" + (locked ? " is-locked" : ""), "data-type": m.type,
                              title: locked ? "Bloqué par " + heldName : "" }, [
-        el("span", { class: "kz-move-top" }, [el("b", { text: m.name }), el("span", { class: "kz-type", "data-type": m.type, text: m.type })]),
+        el("span", { class: "kz-move-top" }, [el("kbd", { class: "kz-key", "aria-hidden": "true", text: String(i + 1) }),
+          el("b", { text: m.name }), el("span", { class: "kz-type", "data-type": m.type, text: m.type })]),
         el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
           el("span", { text: "Puissance " + m.power }),
           stab ? el("span", { class: "kz-stab", title: "Même type que l'équipe : dégâts ×1,5", text: "×1.5" }) : null,
           el("span", { text: "· Précision " + m.acc + " %" })]),
+        effBadge(m.type),
         fx ? el("span", { class: "kz-effect", "data-effect": m.effect, title: fx.help, text: fx.name + " " + m.chance + " %" }) : null,
         locked ? el("span", { class: "kz-lock", text: "Bloqué par " + heldName }) : null,
       ]);
@@ -271,7 +289,7 @@
   // ----------------------------------------------------------------- Animations
   function center(node) { var r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }
   function charge(line) {
-    if (still || !Element.prototype.animate) return;
+    if (!animated() || !Element.prototype.animate) return;
     var from = line.who === "me" ? $("kz-me-crest") : $("kz-opp-crest");
     var to = line.who === "me" ? $("kz-opp-crest") : $("kz-me-crest");
     var a = center(from), b = center(to);
@@ -298,7 +316,7 @@
     }, 300);
   }
   function pulse(line) {
-    if (still || !Element.prototype.animate) return;
+    if (!animated() || !Element.prototype.animate) return;
     var node = line.who === "me" ? $("kz-me-crest") : $("kz-opp-crest");
     var color = { objet: "#f0c94d", poison: "#a27cf0", brulure: "#e5484d", paralysie: "#f0b429", sommeil: "#8892a6", gel: "#7cc8f0",
                   confusion: "#f08bd0", reveil: "#ffffff", degel: "#ffffff", fin_confusion: "#ffffff" }[line.event] || "#ffffff";
@@ -306,15 +324,28 @@
     if (line.dmg) node.animate([{ transform: "none" }, { transform: "rotate(-6deg)" }, { transform: "rotate(6deg)" }, { transform: "none" }], { duration: 400 });
   }
 
+  // Le journal d'un tour, ligne par ligne. skip() termine le tour d'un coup
+  // (clic sur la scène ou le journal, ou Échap / Espace pendant la lecture).
+  var flush = null;
+  function skip() { if (flush) { skipping = true; flush(); } }
   function playLog(lines, done) {
     var log = $("kz-log");
     var i = 0;
-    (function next() {
-      if (i >= lines.length) { done(); return; }
+    var pendingShow = null, timerShow = null, timerNext = null;
+    flush = function () {
+      clearTimeout(timerShow);
+      clearTimeout(timerNext);
+      if (pendingShow) { var f = pendingShow; pendingShow = null; f(); }
+      next();
+    };
+    function next() {
+      if (i >= lines.length) { skipping = false; flush = null; done(); return; }
       var line = lines[i];
       if (line.event) pulse(line); else charge(line);
       // Les PV bougent quand le coup arrive.
-      setTimeout(function () {
+      var delay = line.event || !animated() ? 0 : Math.min(330, step() * 0.29);
+      var show = function () {
+        pendingShow = null;
         if (line.me_max) showHp(line.me_hp, line.me_max, line.opp_pct);
         var item = line.event === "objet" && state.held_items[line.item];
         var p = el("p", { class: line.who === "me" ? "is-me" : "is-opp" }, [
@@ -322,10 +353,12 @@
         if (line.event || line.inflict) p.className += " is-effect";
         log.insertBefore(p, log.firstChild);
         while (log.children.length > 8) log.removeChild(log.lastChild);
-      }, line.event || still ? 0 : 330);
+      };
       i += 1;
-      setTimeout(next, STEP);
-    })();
+      if (delay) { pendingShow = show; timerShow = setTimeout(show, delay); } else show();
+      if (step()) timerNext = setTimeout(next, step()); else next();
+    }
+    next();
   }
   function setBusy(v) {
     busy = v;
@@ -373,6 +406,39 @@
     if (loser) loser.classList.add("is-down");
     $("kz-end").scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
   }
+
+  // ----------------------------------------------------------------- Confort
+  function renderSpeed() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-kz-speed]"), function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-kz-speed") === speed));
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-kz-speed]");
+    if (b) {
+      speed = b.getAttribute("data-kz-speed");
+      try { window.localStorage.setItem("kz-speed", speed); } catch (err) { /* stockage indisponible */ }
+      renderSpeed();
+      return;
+    }
+    if (flush && e.target.closest("#kz-arena, #kz-log")) skip();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "textarea" || tag === "input" || tag === "select" || document.querySelector("dialog[open]")) return;
+    if (flush && (e.key === " " || e.key === "Escape")) { e.preventDefault(); skip(); return; }
+    if (/^[1-4]$/.test(e.key)) {
+      var b = document.querySelectorAll(".kz-move")[Number(e.key) - 1];
+      if (b && !b.disabled && !$("kz-moves").hidden) { e.preventDefault(); b.click(); }
+      return;
+    }
+    if (e.key === "Enter" && !$("kz-end").hidden && tag !== "button") {
+      e.preventDefault();
+      $("kz-end").querySelector("form").submit();
+    }
+  });
+  renderSpeed();
 
   if (state.me) {
     renderTypeChart();
