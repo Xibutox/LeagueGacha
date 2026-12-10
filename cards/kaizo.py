@@ -4,7 +4,7 @@ Au départ, le joueur choisit une équipe réelle (son nom et sa ligue) ; le
 jeu génère alors toute l'année : chaque équipe de chaque ligue reçoit 5
 joueurs et 1 coach tirés au sort (sans doublon), un type, un talent et 4
 attaques (cards/kaizo_rules.py). On joue ensuite le cycle compétitif :
-3 splits (saison régulière en Bo3, playoffs en Bo5) et 3 internationaux
+3 splits (tous les matchs en Bo5) et 3 internationaux
 (First Stand, MSI, Worlds), avec un mercato entre les splits.
 
 Tout l'état d'une partie tient dans KaizoRun.state (JSON). Chaque action
@@ -55,6 +55,11 @@ MONEY_BASE = {"regular": 300, "playoffs": 500, "intl": 800}
 ITEM_CHANCE = {True: 0.40, False: 0.15}
 #: Les objets tenus d'équipe (kaizo_rules.HELD) trouvés après un match.
 HELD_CHANCE = {True: 0.30, False: 0.15}
+#: Le format des matchs : saison régulière et groupes des internationaux
+#: (les playoffs et la phase finale sont en Bo5). Tout en Bo5 : ~8 tours par
+#: match au lieu de ~5,6 en Bo3, sans changer l'équilibre (simulateur).
+BO_REGULAR = 5
+BO_GROUPS = 5
 #: Les adversaires de haut niveau en tiennent un aux internationaux et en finale.
 OPP_HELD_CHANCE = 0.5
 #: Échelle de prix du mercato : base 100 → 5 000, base 200 → 20 000.
@@ -384,7 +389,7 @@ def enter_stage(run: KaizoRun) -> None:
     if kind == "regular":
         others = [k for k in league_teams(state) if k != state["team"]]
         rng.shuffle(others)
-        state["plan"] = [{"opp": k, "bo": 3} for k in others[:MAX_REGULAR]]
+        state["plan"] = [{"opp": k, "bo": BO_REGULAR} for k in others[:MAX_REGULAR]]
         state["standings"] = None
     elif kind == "playoffs":
         standings = regular_standings(state, rng)
@@ -407,7 +412,7 @@ def enter_stage(run: KaizoRun) -> None:
         field = intl_field(state, value, rng)
         groups = rng.sample(field, min(3, len(field)))
         state["intl"] = {"field": field, "group": groups, "group_wins": 0, "round": 0, "event": value}
-        state["plan"] = [{"opp": k, "bo": 3, "group": True} for k in groups]
+        state["plan"] = [{"opp": k, "bo": BO_GROUPS, "group": True} for k in groups]
     elif kind == "mercato":
         state["mercato"] = mercato_offers(state, rng)
 
