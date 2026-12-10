@@ -49,7 +49,9 @@ START_LEVEL = 5
 QUALIFY = {"First Stand": 1, "MSI": 2, "Worlds": 4}
 #: Combien de qualifiés par ligue (pour les adversaires des autres ligues).
 PER_LEAGUE = {"First Stand": 1, "MSI": 2, "Worlds": 3}
-MAX_REGULAR = 11
+#: Matchs de saison régulière par split : chaque adversaire une fois, puis
+#: des revanches tirées au sort jusqu'à ce nombre.
+REGULAR_MATCHES = 14
 POINTS = {"regular": 1, "playoffs": 2, "intl": 3}
 MONEY_BASE = {"regular": 300, "playoffs": 500, "intl": 800}
 ITEM_CHANCE = {True: 0.40, False: 0.15}
@@ -59,6 +61,10 @@ HELD_CHANCE = {True: 0.30, False: 0.15}
 #: (les playoffs et la phase finale sont en Bo5). Tout en Bo5 : ~8 tours par
 #: match au lieu de ~5,6 en Bo3, sans changer l'équilibre (simulateur).
 BO_REGULAR = 5
+#: L'avance en niveaux des grandes équipes (et aux internationaux).
+TOP_BONUS = 3
+INTL_TOP_BONUS = 6
+INTL_BONUS = 3
 BO_GROUPS = 5
 #: Les adversaires de haut niveau en tiennent un aux internationaux et en finale.
 OPP_HELD_CHANCE = 0.5
@@ -311,7 +317,7 @@ def stage_progress(state: dict) -> tuple[int, int]:
         return state["pos"], max(1, len(state["plan"]))
     if kind == "playoffs":
         b = state.get("bracket") or {}
-        return b.get("round", 0), 3
+        return b.get("round", 0), 4
     ev = state.get("intl") or {}
     if state["plan"] and state["plan"][state["pos"]].get("group"):
         return state["pos"], 3 + len(ev.get("rounds") or ["SF", "F"])
@@ -334,7 +340,10 @@ def level_step(state: dict) -> float:
 def opp_side(state: dict, team_key: str, level: float, rng: random.Random, items: list | None = None,
              events: dict | None = None, held: str = "") -> dict:
     team = state["world"]["teams"][team_key]
-    bonus = 3 if team["tier"] == "top" else 0
+    stage = current_stage(state)
+    # Les grandes équipes ont quelques niveaux d'avance, encore plus aux internationaux.
+    intl = bool(stage) and stage[0] == "intl"
+    bonus = (INTL_TOP_BONUS if intl else TOP_BONUS) if team["tier"] == "top" else (INTL_BONUS if intl else 0)
     members = {}
     for role in R.MEMBERS:
         members[role] = {"base": member_info(state, team["roster"].get(role))["base"],
@@ -389,7 +398,10 @@ def enter_stage(run: KaizoRun) -> None:
     if kind == "regular":
         others = [k for k in league_teams(state) if k != state["team"]]
         rng.shuffle(others)
-        state["plan"] = [{"opp": k, "bo": BO_REGULAR} for k in others[:MAX_REGULAR]]
+        first = others[:REGULAR_MATCHES]
+        rematches = rng.sample(first, min(len(first), REGULAR_MATCHES - len(first)))
+        state["plan"] = ([{"opp": k, "bo": BO_REGULAR} for k in first]
+                         + [{"opp": k, "bo": BO_REGULAR, "rematch": True} for k in rematches])
         state["standings"] = None
     elif kind == "playoffs":
         standings = regular_standings(state, rng)
@@ -432,21 +444,36 @@ def regular_standings(state: dict, rng: random.Random) -> list[dict]:
     wins = {k: 0 for k in keys}
     played = {k: 0 for k in keys}
     mine = state["team"]
-    my_results = {h["opp"]: h["won"] for h in state["history"] if h["stage"] == state["stage"] - 1}
+    my_games = [h for h in state["history"] if h["stage"] == state["stage"] - 1]
+    for h in my_games:
+        if h["opp"] not in wins:
+            continue
+        wins[mine if h["won"] else h["opp"]] += 1
+        played[mine] += 1
+        played[h["opp"]] += 1
+    # Les autres matchs, avec autant de revanches en proportion que le joueur.
+    others = max(1, len(keys) - 1)
+    rematch = max(0.0, min(1.0, len(my_games) / others - 1))
     for i, a in enumerate(keys):
         for b in keys[i + 1:]:
             if mine in (a, b):
-                other = b if a == mine else a
-                if other not in my_results:
-                    continue
-                winner = mine if my_results[other] else other
-            else:
+                continue
+            for _ in range(1 + (rng.random() < rematch)):
                 winner = a if rng.random() < win_prob(state, a, b, level, "regular") else b
-            wins[winner] += 1
-            played[a] += 1
-            played[b] += 1
-    order = sorted(keys, key=lambda k: (-wins[k], rng.random()))
+                wins[winner] += 1
+                played[a] += 1
+                played[b] += 1
+    order = sorted(keys, key=lambda k: (-wins[k] / max(1, played[k]), -wins[k], rng.random()))
     return [{"team": k, "wins": wins[k], "losses": played[k] - wins[k]} for k in order]
+
+
+#: Les playoffs en double élimination, comme en LEC : une défaite dans le
+#: haut de tableau envoie dans le bas, une défaite dans le bas élimine.
+UPPER_NEXT = {"UQF": "USF", "USF": "UF", "UF": "GF"}
+DROP_TO = {"UQF": "LB1", "USF": "LB2", "UF": "LBF"}
+LOWER_NEXT = {"LB1": "LB2", "LB2": "LBF", "LBF": "GF"}
+#: La place finale selon le tour perdu (le bas de tableau élimine).
+OUT_PLACE = {"LB1": 5, "LB2": 4, "LBF": 3, "GF": 2}
 
 
 def plan_playoff_match(state: dict, rng: random.Random) -> None:
@@ -457,26 +484,24 @@ def plan_playoff_match(state: dict, rng: random.Random) -> None:
     seed = seeds.index(me) + 1
     stage = current_stage(state)
     level = LEVELS[tuple(stage)][0]
-    if len(seeds) == 6:
-        rounds = (["QF", "SF", "F"] if seed > 2 else ["SF", "F"])
-    else:
-        rounds = ["SF", "F"]
-    name = rounds[b["round"]]
-    others = [s for s in seeds if s != me and s not in b.get("beaten", [])]
-    if name == "QF":
+    if not b.get("name"):
+        b["name"] = "UQF" if len(seeds) == 6 and seed > 2 else "USF"
+    name = b["name"]
+    out = set(b.get("out", []))
+    if name == "UQF":
         opp = seeds[{3: 5, 4: 4, 5: 3, 6: 2}[seed]]
-    elif name == "SF" and len(seeds) == 6 and seed <= 2:
+    elif name == "USF" and len(seeds) == 6 and seed <= 2 and not b.get("path"):
         # 1 contre le vainqueur de 4-5, 2 contre celui de 3-6.
         pair = (seeds[3], seeds[4]) if seed == 1 else (seeds[2], seeds[5])
         opp = pair[0] if rng.random() < win_prob(state, pair[0], pair[1], level, "playoffs") else pair[1]
+        b.setdefault("out", []).append(pair[1] if opp == pair[0] else pair[0])  # le perdant tombe en bas
     else:
-        # L'adversaire sort des matchs simulés de l'autre côté du tableau : les plus forts passent plus souvent.
-        candidates = ([s for s in others if s not in b.get("eliminated", [])] or others
-                      or [s for s in seeds if s != me])  # ligue minuscule : revanche en finale
+        # L'adversaire sort des matchs simulés : les plus forts passent plus souvent. Plus on avance,
+        # plus il est fort (en grande finale, souvent une équipe déjà croisée : la revanche).
+        candidates = [s for s in seeds if s != me and s not in out] or [s for s in seeds if s != me]
         weights = [math.exp(R.strength(quick_side(state, s, level), "playoffs") * 2) for s in candidates]
         opp = rng.choices(candidates, weights=weights)[0]
-    b["name"] = name
-    state["plan"] = [{"opp": opp, "bo": 5, "round": name, "final": name == "F"}]
+    state["plan"] = [{"opp": opp, "bo": 5, "round": name, "final": name == "GF"}]
     state["pos"] = 0
 
 
@@ -711,19 +736,28 @@ def advance_after_match(state: dict, won: bool, rng: random.Random) -> None:
     elif kind == "playoffs":
         b = state["bracket"]
         opp = state["plan"][0]["opp"]
-        if not won:
-            place = {"QF": 5, "SF": 3, "F": 2}[b["name"]]
-            state["placements"][f"playoffs{value}"] = place
-            state["stage_done"] = True
-            state["result"]["note"] = f"Éliminés en {ROUND_LABELS[b['name']]}."
-        elif b["name"] == "F":
+        # Les parties commencées avant la double élimination : QF/SF/F.
+        name = b["name"] = {"QF": "UQF", "SF": "USF", "F": "GF"}.get(b["name"], b["name"])
+        b.setdefault("path", []).append({"round": name, "opp": opp, "won": won})
+        b["round"] = len(b["path"])
+        if won and name == "GF":
             state["placements"][f"playoffs{value}"] = 1
             state["stage_done"] = True
             state["result"]["note"] = f"Champions du split {value} !"
-        else:
-            b.setdefault("beaten", []).append(opp)
-            b["round"] += 1
+        elif won:
+            if name in LOWER_NEXT:
+                b.setdefault("out", []).append(opp)  # éliminé par le joueur
+            b["name"] = UPPER_NEXT.get(name) or LOWER_NEXT[name]
             plan_playoff_match(state, rng)
+        elif name in DROP_TO:
+            b["name"] = DROP_TO[name]
+            state["result"]["note"] = f"Défaite en {ROUND_LABELS[name]} : direction le tableau bas, encore une chance !"
+            plan_playoff_match(state, rng)
+        else:
+            state["placements"][f"playoffs{value}"] = OUT_PLACE[name]
+            state["stage_done"] = True
+            state["result"]["note"] = (f"Battus en grande finale : 2e du split {value}." if name == "GF"
+                                       else f"Éliminés en {ROUND_LABELS[name]}.")
     elif kind == "intl":
         ev = state["intl"]
         if state["plan"][state["pos"]].get("group"):
@@ -751,7 +785,10 @@ def advance_after_match(state: dict, won: bool, rng: random.Random) -> None:
                 plan_intl_knockout(state, rng)
 
 
-ROUND_LABELS = {"QF": "quart de finale", "SF": "demi-finale", "F": "finale"}
+ROUND_LABELS = {"QF": "quart de finale", "SF": "demi-finale", "F": "finale",
+                "UQF": "quart de finale", "USF": "demi-finale du haut de tableau", "UF": "finale du haut de tableau",
+                "LB1": "premier tour du tableau bas", "LB2": "deuxième tour du tableau bas",
+                "LBF": "finale du tableau bas", "GF": "grande finale"}
 
 
 def plan_intl_knockout(state: dict, rng: random.Random) -> None:

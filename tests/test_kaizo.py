@@ -91,7 +91,7 @@ def test_the_pages(client, split):
     run = KaizoRun.objects.get(user=user, status="active")
     assert client.get("/kaizo/").status_code == 200
     # Jouer les matchs jusqu'à la fin de l'année, en attaquant toujours avec la 1re attaque.
-    for _ in range(400):
+    for _ in range(4000):
         run.refresh_from_db()
         st = run.state
         if run.status != "active":
@@ -378,3 +378,72 @@ def test_history_rows_group_matches_by_stage(pool):
     assert sum(g["wins"] for g in groups) == sum(1 for h in state["history"] if h["won"])
     assert groups[0]["stage"] == state["history"][-1]["stage"]  # le plus récent d'abord
     assert all(g["label"] for g in groups)
+
+
+def test_regular_season_has_rematches(pool):
+    team = next(iter(pool["teams"]))
+    run = sim.Run("revanches", kaizo.make_state(pool, team, "revanches", 2026))
+    kaizo.enter_stage(run)
+    plan = run.state["plan"]
+    others = len(kaizo.league_teams(run.state)) - 1
+    assert len(plan) == min(kaizo.REGULAR_MATCHES, 2 * others)
+    assert len({p["opp"] for p in plan}) == others  # chacun au moins une fois
+    assert all(p["bo"] == 5 for p in plan)
+    assert sum(1 for p in plan if p.get("rematch")) == len(plan) - others
+
+
+def test_playoffs_are_double_elimination(pool):
+    team = next(iter(pool["teams"]))
+    run = sim.Run("double", kaizo.make_state(pool, team, "double", 2026))
+    state = run.state
+    team = state["team"]
+    rng = random.Random(1)
+    seeds = kaizo.league_teams(state)[:6]
+    if team not in seeds:
+        seeds[-1] = team
+    state["stage"] = kaizo.YEAR.index(("playoffs", 1))
+    state["bracket"] = {"seeds": seeds, "round": 0, "alive": True}
+    state["result"] = {}
+    kaizo.plan_playoff_match(state, rng)
+    first = state["plan"][0]["round"]
+    assert first in ("UQF", "USF")
+    # Une défaite en haut : on tombe dans le bas de tableau, la saison continue.
+    kaizo.advance_after_match(state, False, rng)
+    assert not state.get("stage_done") and state["plan"][0]["round"].startswith("LB")
+    # On gagne tout le bas de tableau, puis la grande finale.
+    while state["plan"][0]["round"] != "GF":
+        state["result"] = {}
+        kaizo.advance_after_match(state, True, rng)
+    state["result"] = {}
+    kaizo.advance_after_match(state, True, rng)
+    assert state["stage_done"] and state["placements"]["playoffs1"] == 1
+    assert [p["round"] for p in state["bracket"]["path"]][0] == first
+
+
+def test_losing_in_the_lower_bracket_eliminates(pool):
+    team = next(iter(pool["teams"]))
+    run = sim.Run("elimine", kaizo.make_state(pool, team, "elimine", 2026))
+    state = run.state
+    team = state["team"]
+    rng = random.Random(2)
+    seeds = [team] + [k for k in kaizo.league_teams(state) if k != team][:3]
+    state["stage"] = kaizo.YEAR.index(("playoffs", 1))
+    state["bracket"] = {"seeds": seeds, "round": 0, "alive": True}
+    state["result"] = {}
+    kaizo.plan_playoff_match(state, rng)
+    kaizo.advance_after_match(state, False, rng)  # USF perdue : bas de tableau
+    state["result"] = {}
+    kaizo.advance_after_match(state, False, rng)  # perdue en bas : éliminés
+    assert state["stage_done"] and state["placements"]["playoffs1"] in (3, 4)
+
+
+def test_attack_power_is_wide_but_mostly_low():
+    rng = random.Random(5)
+    powers = [R.roll_power(rng) for _ in range(5000)]
+    assert min(powers) >= R.POWER_MIN and max(powers) <= R.POWER_MAX
+    assert min(powers) <= 20 and max(powers) >= 130
+    mean = sum(powers) / len(powers)
+    assert 60 < mean < 75  # plus bas que l'ancienne moyenne (80)
+    assert sum(p <= 50 for p in powers) > sum(p >= 100 for p in powers)
+    moves = [R.roll_attack(rng) for _ in range(500)]
+    assert all(m["power"] >= R.POWER_MIN for m in moves)

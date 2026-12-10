@@ -159,7 +159,13 @@ ATTACKS = [
     ("Zhonya au bon moment", "Défensif", "spéciale"), ("Disengage", "Défensif", "physique"),
     ("Jouer pour la late", "Défensif", "spéciale"), ("Ward défensive", "Défensif", "physique"),
 ]
-POWER_MIN, POWER_MAX = 40, 120
+#: La puissance des attaques : une grande plage, mais les valeurs basses
+#: sont les plus fréquentes (loi triangulaire autour de POWER_MODE).
+POWER_MIN, POWER_MAX, POWER_MODE = 10, 150, 40
+
+
+def roll_power(rng: random.Random) -> int:
+    return 5 * round(rng.triangular(POWER_MIN, POWER_MAX, POWER_MODE) / 5)
 ACC_MIN, ACC_MAX = 50, 100
 
 # --------------------------------------------------------------------- Effets secondaires
@@ -194,13 +200,13 @@ def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: 
         pool = typed or pool
     name, typ, cat = rng.choice(pool)
     move = {"name": name, "type": typ, "cat": cat,
-            "power": rng.randrange(POWER_MIN, POWER_MAX + 1, 5), "acc": rng.randrange(ACC_MIN, ACC_MAX + 1, 5)}
+            "power": roll_power(rng), "acc": rng.randrange(ACC_MIN, ACC_MAX + 1, 5)}
     if rng.random() < EFFECT_SHARE:
         # Un effet secondaire se paie en dégâts et en précision.
         move["effect"] = rng.choice(list(EFFECTS))
         move["effect_name"] = EFFECTS[move["effect"]]["name"]
         move["chance"] = rng.choice(EFFECT_CHANCES)
-        move["power"] = max(POWER_MIN - 10, 5 * round(move["power"] * EFFECT_POWER / 5))
+        move["power"] = max(POWER_MIN, 5 * round(move["power"] * EFFECT_POWER / 5))
         move["acc"] = max(ACC_MIN - 10, move["acc"] - EFFECT_ACC)
     return move
 
@@ -408,8 +414,13 @@ def choose_attack(rng: random.Random, attacker: dict, defender: dict, phase: str
     return best
 
 
+#: Les PV d'une manche : la stat de PV (le coach) multipliée, pour régler la
+#: part des manches gagnées d'un seul coup (cible : ~10 %).
+HP_FACTOR = 2.0
+
+
 def max_hp(side: dict, phase: str) -> int:
-    return int(battle_stats(side, phase)["hp"])
+    return int(battle_stats(side, phase)["hp"] * HP_FACTOR)
 
 
 def _speed(side: dict, phase: str, manche: dict, i: int) -> float:
