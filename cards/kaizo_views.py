@@ -62,8 +62,9 @@ def kaizo_home(request):
     ctx.update({
         "run": run, "state": state, "stage": kaizo.stage_label(stage) if stage else "Fin de l'année",
         "sheet": kaizo.team_sheet(state), "me": me, "talent": R.TALENTS[me["talent"]], "planned": planned,
-        "opp": opp, "opp_roster": [(r, kaizo.member_info(state, opp["roster"].get(r))["ign"]) for r in R.MEMBERS]
-        if opp else [], "result": state.get("result"), "mercato": state.get("mercato"),
+        "opp": opp, "scout": kaizo.scouting(state, planned["opp"]) if opp else None,
+        "opp_logo": _logos(planned["opp"]).get(planned["opp"], "") if opp else "", "note_max": kaizo.NOTE_MAX,
+        "result": state.get("result"), "mercato": state.get("mercato"),
         "standings": [{**row, "name": state["world"]["teams"][row["team"]]["name"],
                        "mine": row["team"] == state["team"]} for row in (state.get("standings") or [])],
         "level": round(kaizo.team_level_of(state)), "members": R.MEMBERS, "stat_labels": R.STAT_LABELS,
@@ -187,8 +188,8 @@ def battle_payload(run: KaizoRun) -> dict:
         sheet.append({"role": row["role"], "ign": row["ign"], "level": row["level"], "stat": row["stat_label"],
                       "value": int(values[row["stat"]]), "item": row["item"]["name"] if row["item"] else "",
                       "event": event})
-    roster = [{"role": role, "ign": kaizo.member_info(state, opp_team["roster"].get(role))["ign"],
-               "event": match["opp_side"]["events"].get(role)} for role in R.MEMBERS]
+    scout = kaizo.scouting(state, match["opp"])
+    roster = [{**row, "event": match["opp_side"]["events"].get(row["role"])} for row in scout["roster"]]
     out.update({
         "me": {"name": run.team_name, "short": my_team["short"], "logo": logos.get(state["team"], ""),
                "type": me["type"], "talent": R.TALENTS[me["talent"]]["name"],
@@ -200,7 +201,8 @@ def battle_payload(run: KaizoRun) -> dict:
                 "type": opp_team["type"], "level": round(R.team_level(match["opp_side"])),
                 "hp_pct": round(100 * manche["hp"][1] / manche["max"][1], 1),
                 "items": len(match["opp_side"]["items"]), "events": match["opp_side"]["events"],
-                "status": _status_of(manche, 1), "roster": roster},
+                "status": _status_of(manche, 1), "roster": roster, "key": match["opp"], "note": scout["note"],
+                "record": [scout["wins"], scout["losses"]]},
         "wins": match["wins"], "bo": match["bo"], "manche_over": match.get("manche_over"),
         "round": kaizo.ROUND_LABELS.get(match.get("round") or "", ""), "phase": match["phase"],
     })
@@ -222,12 +224,24 @@ def _log_lines(lines: list[dict], max_hp: list[int]) -> list[dict]:
     return out
 
 
+@_action
+def kaizo_note(request, run):
+    """Le carnet : un + ou un − sur un joueur adverse, ou la note d'une équipe."""
+    if "member" in request.POST:
+        kaizo.set_player_note(run.state, request.POST["member"], request.POST.get("mark", ""))
+    else:
+        kaizo.set_team_note(run.state, request.POST.get("team", ""), request.POST.get("text", ""))
+    if request.headers.get("Accept") == "application/json":
+        return JsonResponse({"ok": True})
+    return redirect(request.POST.get("next") == "combat" and "cards:kaizo_combat" or "cards:kaizo")
+
+
 @login_required
 def kaizo_combat(request):
     run = kaizo.active_run(request.user)
     if run is None or not run.state.get("match"):
         return redirect("cards:kaizo")
-    return render(request, "cards/kaizo_combat.html", {"payload": battle_payload(run), "type_colors": R.TYPE_COLORS})
+    return render(request, "cards/kaizo_combat.html", {"payload": battle_payload(run), "note_max": kaizo.NOTE_MAX})
 
 
 @_action

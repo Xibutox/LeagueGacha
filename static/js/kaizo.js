@@ -61,9 +61,39 @@
     ob.textContent = "";
     opp.roster.forEach(function (r) {
       var who = el("td", { class: "small" }, [r.ign, r.event ? el("span", { class: "kz-panel-note " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null]);
-      ob.appendChild(el("tr", {}, [el("td", {}, [el("b", { text: r.role })]), who, el("td", { class: "num muted", text: "?" })]));
+      var row = el("tr", { class: "kz-mark-row" + markClass(r.mark) }, [el("td", {}, [el("b", { text: r.role })]), who,
+        el("td", { class: "num" }, r.id ? [markButtons(r)] : [])]);
+      ob.appendChild(row);
     });
+    var rec = opp.record || [0, 0];
+    $("kz-opp-record").textContent = rec[0] + rec[1] ? "Déjà affrontée : " + rec[0] + "–" + rec[1] + "." : "";
+    var area = $("kz-team-note");
+    area.value = opp.note || "";
+    area.onchange = function () { saveNote({ team: opp.key, text: area.value }, function () { $("kz-note-saved").textContent = "Note enregistrée."; }); };
     $("kz-opp-items").textContent = opp.items ? opp.items + " objet" + (opp.items > 1 ? "s" : "") + " équipé" + (opp.items > 1 ? "s" : "") + "." : "Aucun objet.";
+  }
+  // ----------------------------------------------------------------- Carnet
+  function markClass(mark) { return mark === "+" ? " is-plus" : mark === "-" ? " is-minus" : ""; }
+  function saveNote(fields, done) {
+    fetch(root.getAttribute("data-note-url"), {
+      method: "POST", body: new URLSearchParams(fields), credentials: "same-origin",
+      headers: { "X-CSRFToken": csrf, "Accept": "application/json" },
+    }).then(function (r) { if (r.ok && done) done(); });
+  }
+  function markButtons(r) {
+    var box = el("span", { class: "kz-marks" });
+    [["+", "Point fort"], ["-", "Point faible"]].forEach(function (m) {
+      var b = el("button", { type: "button", class: "kz-mark " + (m[0] === "+" ? "is-up" : "is-down"), "aria-pressed": String(r.mark === m[0]),
+                             "aria-label": m[1] + " : " + r.ign, text: m[0] === "-" ? "−" : "+" });
+      b.addEventListener("click", function () {
+        r.mark = r.mark === m[0] ? "" : m[0];
+        saveNote({ member: r.id, mark: r.mark });
+        Array.prototype.forEach.call(box.children, function (x, i) { x.setAttribute("aria-pressed", String(r.mark === ["+", "-"][i])); });
+        box.closest("tr").className = "kz-mark-row" + markClass(r.mark);
+      });
+      box.appendChild(b);
+    });
+    return box;
   }
   function dots(n, total) { var s = ""; for (var i = 0; i < total; i++) s += i < n ? "●" : "○"; return s; }
   function renderScore(wins) {

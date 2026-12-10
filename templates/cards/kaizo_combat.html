@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}Combat — Kaizo — LeagueGacha{% endblock %}
 {% block content %}
-<div class="kz-battle-layout" id="kz-battle" data-attack-url="{% url 'cards:kaizo_attack' %}">
+<div class="kz-battle-layout" id="kz-battle" data-attack-url="{% url 'cards:kaizo_attack' %}" data-note-url="{% url 'cards:kaizo_note' %}">
   <aside class="kz-panel is-me" aria-labelledby="kz-me-panel-title">
     <h2 id="kz-me-panel-title">Ton équipe</h2>
     <p class="kz-panel-tags"><span class="kz-type" id="kz-me-ptype"></span> <b id="kz-me-talent"></b></p>
@@ -40,15 +40,20 @@
   <aside class="kz-panel is-opp" aria-labelledby="kz-opp-panel-title">
     <h2 id="kz-opp-panel-title">Adversaire</h2>
     <p class="kz-panel-tags"><span class="kz-type" id="kz-opp-ptype"></span> <span class="muted">niveau <b id="kz-opp-plevel"></b></span></p>
-    <p class="muted small">Talent et stats inconnus.</p>
+    <p class="muted small">Talent et stats inconnus. <span id="kz-opp-record"></span></p>
     <table class="kz-panel-table">
-      <thead><tr><th scope="col">Poste</th><th scope="col">Joueur</th><th scope="col" class="num">Valeur</th></tr></thead>
+      <thead><tr><th scope="col">Poste</th><th scope="col">Joueur</th><th scope="col" class="num">Carnet</th></tr></thead>
       <tbody id="kz-opp-sheet"></tbody>
     </table>
     <p class="small" id="kz-opp-items"></p>
+    <div class="kz-team-note">
+      <label for="kz-team-note" class="small muted">Note sur l'équipe</label>
+      <textarea id="kz-team-note" rows="3" maxlength="{{ note_max }}" placeholder="Ex. : rapide, frappe fort en spécial"></textarea>
+      <span class="kz-note-saved" id="kz-note-saved" aria-live="polite"></span>
+    </div>
   </aside>
 </div>
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo.js' %}?v=33" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo.js' %}?v=35" defer></script>{% endblock %}

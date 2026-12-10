@@ -56,6 +56,8 @@ class FakeClient:
                      "Role": r, "Team": t, "IsRetired": "0"} for t, s in TEAMS.items() for r in ROLES]
         if tables.startswith("Players") or tables.startswith("PlayerImages"):
             return []
+        if tables.startswith("Teams"):
+            return [{"Name": t, "Short": s, "Image": f"{s}logo square.png"} for t, s in TEAMS.items()]
         raise AssertionError(tables)
 
     def image_infos(self, filenames, width=None):
@@ -241,3 +243,18 @@ def test_a_league_with_cards_is_never_minor(lec):
     automation.mark_minor_leagues(importer)
     lcp.refresh_from_db()
     assert not lcp.minor
+
+
+def test_the_night_fetches_missing_team_logos(lec):
+    from esport.models import Team
+
+    client = FakeClient()
+    client.games = game_rows("G1", utc(2027, 1, 16, 16))
+    importer = LeaguepediaImporter(client=client, log=lambda m: None)
+    from cards.services import ensure_default_rarities
+
+    ensure_default_rarities()
+    automation.unscheduled_imports(importer, utc(2027, 1, 17, 3))
+    automation.consolidate(importer)
+    # Le nom du fichier vient de la table Teams ; le téléchargement suit (rien ici : faux CDN).
+    assert set(Team.objects.values_list("logo_filename", flat=True)) == {"G2logo square.png", "FNClogo square.png"}

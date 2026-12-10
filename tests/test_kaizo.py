@@ -199,3 +199,54 @@ def test_statuses_clear_with_the_next_round():
     me, opp = _sides(None, None)
     manche = R.new_manche(me, opp, "regular")
     assert manche["status"] == [None, None] and manche["confusion"] == [0, 0]
+
+
+def test_the_notebook_keeps_marks_and_notes_all_year(pool):
+    team = next(iter(pool["teams"]))
+    state = kaizo.make_state(pool, team, "carnet", 2026)
+    rival_key = next(k for k in state["world"]["teams"] if k != state["team"])
+    rival = state["world"]["teams"][rival_key]
+    top = str(rival["roster"]["Top"])
+    kaizo.set_player_note(state, top, "+")
+    kaizo.set_player_note(state, str(rival["roster"]["Coach"]), "-")
+    kaizo.set_team_note(state, rival_key, "  Très rapide,   craint le Mental  ")
+    scout = kaizo.scouting(state, rival_key)
+    marks = {row["role"]: row["mark"] for row in scout["roster"]}
+    assert marks["Top"] == "+" and marks["Coach"] == "-" and marks["Mid"] == ""
+    assert scout["note"] == "Très rapide, craint le Mental"
+    # Re-cliquer efface ; on ne note pas ses propres joueurs ni sa propre équipe.
+    kaizo.set_player_note(state, top, "")
+    assert kaizo.scouting(state, rival_key)["roster"][0]["mark"] == ""
+    mine = str(state["world"]["teams"][state["team"]]["roster"]["Top"])
+    with pytest.raises(kaizo.GameError):
+        kaizo.set_player_note(state, mine, "+")
+    with pytest.raises(kaizo.GameError):
+        kaizo.set_team_note(state, state["team"], "moi")
+    with pytest.raises(kaizo.GameError):
+        kaizo.set_player_note(state, top, "?")
+    # Le bilan des matchs déjà joués contre l'équipe.
+    state["history"] += [{"opp": rival_key, "won": True}, {"opp": rival_key, "won": False},
+                         {"opp": rival_key, "won": True}]
+    scout = kaizo.scouting(state, rival_key)
+    assert (scout["wins"], scout["losses"]) == (2, 1)
+
+
+def test_the_notebook_endpoint(client, split):
+    user = get_user_model().objects.create_user("note", password="mdp-note-123")
+    client.force_login(user)
+    team_id = next(t["id"] for teams in kaizo.team_choices().values() for t in teams)
+    client.post("/kaizo/nouvelle/", {"team": team_id})
+    run = KaizoRun.objects.get(user=user, status="active")
+    rival_key = next(k for k in run.state["world"]["teams"] if k != run.state["team"])
+    rival = run.state["world"]["teams"][rival_key]
+    response = client.post("/kaizo/carnet/", {"member": str(rival["roster"]["Mid"]), "mark": "-"},
+                           HTTP_ACCEPT="application/json")
+    assert response.status_code == 200
+    assert client.post("/kaizo/carnet/", {"team": rival_key, "text": "Mid fragile"}).status_code == 302
+    bad = client.post("/kaizo/carnet/", {"member": "inconnu", "mark": "+"}, HTTP_ACCEPT="application/json")
+    assert bad.status_code == 400
+    run.refresh_from_db()
+    assert run.state["notes"]["players"][str(rival["roster"]["Mid"])] == "-"
+    assert run.state["notes"]["teams"][rival_key] == "Mid fragile"
+    page = client.get("/kaizo/")
+    assert page.status_code == 200

@@ -488,6 +488,59 @@ def intl_field(state: dict, event: str, rng: random.Random) -> list[str]:
 
 
 # --------------------------------------------------------------------- Match
+# --------------------------------------------------------------------- Carnet
+#: Le carnet de notes, comme dans les mods Kaizo : un + ou un − sur chaque
+#: joueur adverse, et quelques mots par équipe, gardés toute l'année pour
+#: préparer les revanches.
+NOTE_MARKS = ("+", "-")
+NOTE_MAX = 200
+
+
+def _opponent_members(state: dict) -> set[str]:
+    mine = state["team"]
+    return {str(pid) for key, team in state["world"]["teams"].items() if key != mine
+            for pid in team["roster"].values() if pid is not None}
+
+
+def set_player_note(state: dict, member_id: str, mark: str) -> None:
+    if str(member_id) not in _opponent_members(state):
+        raise GameError("Ce joueur n'est pas dans une équipe adverse.")
+    if mark not in NOTE_MARKS + ("",):
+        raise GameError("Note inconnue.")
+    players = state.setdefault("notes", {}).setdefault("players", {})
+    if mark:
+        players[str(member_id)] = mark
+    else:
+        players.pop(str(member_id), None)
+
+
+def set_team_note(state: dict, team_key: str, text: str) -> None:
+    if team_key not in state["world"]["teams"] or team_key == state["team"]:
+        raise GameError("Équipe inconnue.")
+    teams = state.setdefault("notes", {}).setdefault("teams", {})
+    text = " ".join((text or "").split())[:NOTE_MAX]
+    if text:
+        teams[team_key] = text
+    else:
+        teams.pop(team_key, None)
+
+
+def scouting(state: dict, team_key: str) -> dict:
+    """Ce qu'on sait d'un adversaire : effectif avec nos notes, notre note
+    sur l'équipe, et le bilan des matchs déjà joués contre elle cette année."""
+    team = state["world"]["teams"][team_key]
+    notes = state.get("notes") or {}
+    marks = notes.get("players") or {}
+    roster = []
+    for role in R.MEMBERS:
+        pid = team["roster"].get(role)
+        roster.append({"role": role, "id": "" if pid is None else str(pid), "ign": member_info(state, pid)["ign"],
+                       "mark": marks.get(str(pid), "") if pid is not None else ""})
+    played = [h for h in state["history"] if h.get("opp") == team_key]
+    return {"key": team_key, "roster": roster, "note": (notes.get("teams") or {}).get(team_key, ""),
+            "wins": sum(1 for h in played if h.get("won")), "losses": sum(1 for h in played if not h.get("won"))}
+
+
 def next_match(state: dict) -> dict | None:
     if state.get("match") or state.get("result") or state["pos"] >= len(state["plan"]):
         return None

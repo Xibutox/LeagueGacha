@@ -107,14 +107,38 @@
 
   {% if planned and not result %}
   <section class="panel kz-next">
-    <div>
-      <span class="muted small">{% if round_label %}{{ round_label|capfirst }} · {% endif %}Bo{{ planned.bo }}</span>
-      <h2>{{ opp.name }}</h2>
-      <p><span class="kz-type" data-type="{{ opp.type }}">{{ opp.type }}</span>
-        {% if opp.tier == "top" %}<span class="muted small">grande équipe</span>{% endif %}</p>
-      <p class="muted small">{% for role, ign in opp_roster %}{{ ign }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+    <div class="kz-next-head">
+      <div class="kz-crest is-small" data-type="{{ opp.type }}" aria-hidden="true">{% if opp_logo %}<img src="{{ opp_logo }}" alt="">{% else %}<span>{{ opp.short }}</span>{% endif %}</div>
+      <div>
+        <span class="muted small">{% if round_label %}{{ round_label|capfirst }} · {% endif %}Bo{{ planned.bo }}</span>
+        <h2>{{ opp.name }}</h2>
+        <p><span class="kz-type" data-type="{{ opp.type }}">{{ opp.type }}</span>
+          {% if opp.tier == "top" %}<span class="muted small">grande équipe</span>{% endif %}
+          {% if scout.wins or scout.losses %}<span class="small">Déjà affrontée : {{ scout.wins }} victoire{{ scout.wins|pluralize }}, {{ scout.losses }} défaite{{ scout.losses|pluralize }}</span>{% endif %}</p>
+      </div>
+      <form method="post" action="{% url 'cards:kaizo_match' %}" class="kz-next-play">{% csrf_token %}<button class="btn btn-gold">Jouer le match</button></form>
     </div>
-    <form method="post" action="{% url 'cards:kaizo_match' %}">{% csrf_token %}<button class="btn btn-gold">Jouer le match</button></form>
+    <h3 class="kz-notes-title">Ton carnet sur {{ opp.short }}</h3>
+    <ul class="kz-notes">
+      {% for row in scout.roster %}
+      <li class="kz-note-row{% if row.mark == '+' %} is-plus{% elif row.mark == '-' %} is-minus{% endif %}">
+        <span><b>{{ row.role }}</b> {{ row.ign }}</span>
+        {% if row.id %}
+        <form method="post" action="{% url 'cards:kaizo_note' %}" class="kz-marks">{% csrf_token %}
+          <input type="hidden" name="member" value="{{ row.id }}">
+          <button class="kz-mark is-up" name="mark" value="{% if row.mark == '+' %}{% else %}+{% endif %}" aria-pressed="{% if row.mark == '+' %}true{% else %}false{% endif %}" aria-label="Point fort : {{ row.ign }}">+</button>
+          <button class="kz-mark is-down" name="mark" value="{% if row.mark == '-' %}{% else %}-{% endif %}" aria-pressed="{% if row.mark == '-' %}true{% else %}false{% endif %}" aria-label="Point faible : {{ row.ign }}">−</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    <form method="post" action="{% url 'cards:kaizo_note' %}" class="kz-team-note">{% csrf_token %}
+      <input type="hidden" name="team" value="{{ scout.key }}">
+      <label for="kz-team-note" class="small muted">Note sur l'équipe</label>
+      <textarea id="kz-team-note" name="text" rows="2" maxlength="{{ note_max }}" placeholder="Ex. : rapide, frappe fort en spécial, craint le Mental">{{ scout.note }}</textarea>
+      <button class="btn">Enregistrer la note</button>
+    </form>
   </section>
   {% endif %}
 
@@ -200,6 +224,7 @@
       <li>Les stats de chaque joueur partent de ses vrais résultats, avec ±20 % de hasard à chaque partie.</li>
       <li>Ton équipe démarre avec deux attaques de son type et deux d'autres types.</li>
       <li>Certaines attaques ont un effet secondaire (Poison, Brûlure, Paralysie, Sommeil, Gel, Confusion), en échange de dégâts et de précision en moins. Un seul statut à la fois ; tout s'efface à la manche suivante.</li>
+      <li>Ton carnet : un + ou un − sur chaque joueur adverse et une note par équipe, gardés toute l'année pour préparer les revanches.</li>
       <li>Types en cycle : Agressif bat Macro, Macro bat Mental, Mental bat Mécanique, Mécanique bat Défensif, Défensif bat Agressif (×2 ; ×0,5 dans l'autre sens).</li>
       <li>Même type que ton équipe : ×1,5. Coup critique : ×1,5.</li>
       <li>Saison régulière en Bo3, playoffs et phase finale des internationaux en Bo5.</li>

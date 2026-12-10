@@ -84,6 +84,19 @@ def discover_tournaments(importer: LeaguepediaImporter, now: datetime | None = N
     return len(importer.save_tournaments(rows))
 
 
+def team_logos(importer: LeaguepediaImporter, teams) -> int:
+    """Les logos manquants de ces équipes : leur nom de fichier sur
+    Leaguepedia s'il manque, puis le téléchargement. Renvoie le nombre
+    de logos téléchargés."""
+    teams = [t for t in teams if not t.logo]
+    if not teams:
+        return 0
+    unknown = [t for t in teams if not t.logo_filename]
+    if unknown:
+        importer.sync_team_logos(unknown)
+    return importer.download_images([(t, "logo_filename", "logo") for t in teams])
+
+
 def import_coaches(importer: LeaguepediaImporter) -> int:
     """Les coachs des équipes de l'année la plus récente (mode Kaizo)."""
     from .models import PlayerSplitStats, Team
@@ -95,6 +108,10 @@ def import_coaches(importer: LeaguepediaImporter) -> int:
         return 0
     teams = Team.objects.filter(pk__in=PlayerSplitStats.objects.filter(split__year=year, split__league__in=majors)
                                 .values_list("team_id", flat=True).distinct())
+    try:
+        team_logos(importer, list(teams))  # les logos du combat Kaizo
+    except Exception as exc:  # noqa: BLE001 - sans logo, le combat affiche le sigle
+        logger.warning("Logos des équipes impossibles : %r", exc)
     try:
         return importer.import_coaches(list(teams))
     except Exception as exc:  # Leaguepedia indisponible : le mode Kaizo garde ses coachs génériques
@@ -294,6 +311,10 @@ def consolidate(importer: LeaguepediaImporter, log=lambda m: None) -> int:
         n = importer.compute_split_stats(split)
         created, updated = generate_cards(split)
         photos = download_card_images(split, importer)  # seulement les photos absentes
+        if not split.league.minor:
+            from .models import Team
+
+            team_logos(importer, Team.objects.filter(appearances__tournament__split=split).distinct())
         split.last_imported_at = timezone.now()
         split.save(update_fields=["last_imported_at"])
         log(f"{split.name} : {n} fiches de stats, {created} carte(s) créée(s), {updated} mise(s) à jour, {photos} photo(s)")
