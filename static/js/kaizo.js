@@ -41,15 +41,19 @@
     if (side.logo) node.appendChild(el("img", { src: side.logo, alt: "" }));
     else node.appendChild(el("span", { text: side.short || side.name }));
   }
+  // Les crans de stats, affichés en multiplicateur comme sur Showdown : +1 → ×1,5, −1 → ×0,67.
+  function stageMult(n) { return n >= 0 ? (2 + n) / 2 : 2 / (2 - n); }
+  function multText(x) { return "×" + String(Math.round(x * 100) / 100).replace(".", ","); }
   function stageBadges(node, stages) {
     if (!node) return;
     node.textContent = "";
     Object.keys(stages || {}).forEach(function (s) {
       var n = stages[s];
       if (!n) return;
-      node.appendChild(el("span", { class: "kz-stage " + (n > 0 ? "is-up" : "is-down"),
-        title: (n > 0 ? "Hausse" : "Baisse") + " de " + (state.stat_short[s] || s) + " jusqu'à la fin de la manche",
-        text: (state.stat_short[s] || s) + " " + (n > 0 ? "+" : "−") + Math.abs(n) }));
+      node.appendChild(el("span", { class: "sd-boost " + (n > 0 ? "is-up" : "is-down"),
+        title: (state.stat_short[s] || s) + " " + (n > 0 ? "+" : "−") + Math.abs(n) + " cran" + (Math.abs(n) > 1 ? "s" : "") +
+               " jusqu'à la fin de la manche",
+        text: (state.stat_short[s] || s) + " " + multText(stageMult(n)) }));
     });
   }
   function statusBadges(node, list) {
@@ -70,48 +74,73 @@
     if (!item) return el("span", { class: "kz-held is-none", text: "Aucun objet tenu" });
     return el("span", { class: "kz-held", title: item.text }, [el("img", { src: item.icon, alt: "", width: "24", height: "24" }), el("b", { text: item.name })]);
   }
+  // La couleur d'une barre de stat, comme sur Showdown : du rouge (bas) au vert puis au bleu (haut).
+  // ratio : la valeur rapportée à la meilleure stat de l'équipe (lisible dès le niveau 5).
+  function statColor(ratio) { var h = Math.max(0, Math.min(150, Math.round(ratio * 150))); return "hsl(" + h + ", 78%, 50%)"; }
+  function avatar(r) {
+    var box = el("span", { class: "sd-avatar" });
+    if (r.photo) box.appendChild(el("img", { src: r.photo, alt: "", width: "28", height: "28", loading: "lazy" }));
+    else box.appendChild(el("span", { text: (r.ign || "?").slice(0, 2) }));
+    var icon = state.role_icons && state.role_icons[r.role];
+    if (icon) box.appendChild(el("img", { class: "sd-avatar-role", src: icon, alt: r.role, title: r.role, width: "14", height: "14" }));
+    return box;
+  }
   function renderPanels() {
     var me = state.me, opp = state.opp;
     typeBadge($("kz-me-ptype"), me.type);
-    $("kz-me-talent").textContent = me.talent;
+    $("kz-me-talent").textContent = me.talent || "Aucun";
     $("kz-me-talent-help").textContent = me.talent_help || "";
-    if ($("kz-me-identity")) {
-      $("kz-me-identity").textContent = me.identity && me.identity.key ? me.identity.name + " : " + me.identity.text : "";
-    }
+    $("kz-me-identity").textContent = me.identity && me.identity.key ? me.identity.name + " : " + me.identity.text : "Aucune";
     var terrain = $("kz-terrain");
     if (terrain) {
       var t = state.terrain;
       terrain.hidden = !t;
       if (t) {
         terrain.setAttribute("data-type", t.type);
-        terrain.textContent = t.name + " : attaques " + t.type + " ×1,5 · encore " + t.turns + " tour" + (t.turns > 1 ? "s" : "");
+        terrain.textContent = t.name + " · " + t.type + " ×1,5 · " + t.turns + " tour" + (t.turns > 1 ? "s" : "");
       }
     }
-    if ($("kz-patch")) {
-      $("kz-patch").textContent = state.patch ? state.patch.name + " : " + state.patch_text + " (toutes les équipes)" : "";
-    }
+    $("kz-patch-row").hidden = !state.patch;
+    $("kz-patch").textContent = state.patch ? state.patch.name + " : " + state.patch_text : "";
     var body = $("kz-me-sheet");
     body.textContent = "";
+    var total = 0, stages = me.stages || {};
+    var ref = Math.max(30, Math.max.apply(null, me.sheet.map(function (r) { return r.value; })) * 1.1);
     me.sheet.forEach(function (r) {
-      var who = el("td", {}, [roleTag(r.role), el("br"), el("span", { class: "small", text: r.ign })]);
-      var stat = el("td", { class: "small" }, [r.stat,
-        r.item ? el("span", { class: "kz-panel-note kz-panel-item" }, [r.item_icon ? el("img", { src: r.item_icon, alt: "", width: "16", height: "16" }) : null, r.item]) : null,
-        r.event ? el("span", { class: "kz-panel-note " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null]);
-      body.appendChild(el("tr", {}, [who, stat, el("td", { class: "num", text: String(r.level) }), el("td", { class: "num", text: String(r.value) })]));
+      total += r.value;
+      var n = stages[r.key] || 0;
+      var bar = el("span", { class: "sd-bar" });
+      bar.style.width = Math.max(3, Math.min(100, 100 * r.value / ref)) + "%";
+      bar.style.background = statColor(r.value / ref);
+      var notes = [r.item ? el("span", { class: "sd-chip", title: "Équipement : " + r.item },
+                                [r.item_icon ? el("img", { src: r.item_icon, alt: "", width: "14", height: "14" }) : null, r.item]) : null,
+                   r.event ? el("span", { class: "sd-chip " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null];
+      body.appendChild(el("tr", {}, [
+        el("td", {}, [avatar(r)]),
+        el("td", { class: "sd-who" }, [el("span", { class: "sd-ign", text: r.ign }), el("span", { class: "sd-small sd-muted", text: r.role + " · niv. " + r.level })].concat(notes)),
+        el("th", { scope: "row", title: r.stat, text: r.short }),
+        el("td", { class: "sd-bar-cell" }, [bar]),
+        el("td", { class: "num" }, [el("b", { text: String(r.value), style: "color:" + statColor(r.value / ref) }),
+          n ? el("span", { class: "sd-boost " + (n > 0 ? "is-up" : "is-down"), text: multText(stageMult(n)) }) : null]),
+      ]));
     });
+    $("kz-me-total").textContent = String(total);
+    var tb = $("kz-me-totalbar");
+    tb.style.width = Math.min(100, 100 * total / (6 * ref)) + "%";
     var mh = $("kz-me-held");
     mh.textContent = "";
     mh.appendChild(heldTag(me.held));
-    if (me.held && state.held_items[me.held]) mh.appendChild(el("span", { class: "muted small", text: state.held_items[me.held].text }));
+    if (me.held && state.held_items[me.held]) mh.appendChild(el("span", { class: "sd-muted sd-small", text: " " + state.held_items[me.held].text }));
     typeBadge($("kz-opp-ptype"), opp.type);
     $("kz-opp-plevel").textContent = "~" + opp.level;
     var ob = $("kz-opp-sheet");
     ob.textContent = "";
     opp.roster.forEach(function (r) {
-      var who = el("td", { class: "small" }, [r.ign, r.event ? el("span", { class: "kz-panel-note " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null]);
-      var row = el("tr", { class: "kz-mark-row" + markClass(r.mark) }, [el("td", {}, [roleTag(r.role)]), who,
-        el("td", { class: "num" }, r.id ? [markButtons(r)] : [])]);
-      ob.appendChild(row);
+      ob.appendChild(el("li", { class: "sd-roster-row" + markClass(r.mark) }, [
+        avatar(r),
+        el("span", { class: "sd-who" }, [el("span", { class: "sd-ign", text: r.ign }), el("span", { class: "sd-small sd-muted", text: r.role }),
+          r.event ? el("span", { class: "sd-chip " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null]),
+        r.id ? markButtons(r) : null]));
     });
     var oh = $("kz-opp-held");
     oh.textContent = "";
@@ -121,7 +150,7 @@
     var area = $("kz-team-note");
     if (document.activeElement !== area) area.value = opp.note || "";
     area.onchange = function () { saveNote({ team: opp.key, text: area.value }, function () { $("kz-note-saved").textContent = "Note enregistrée."; }); };
-    $("kz-opp-items").textContent = opp.items ? opp.items + " objet" + (opp.items > 1 ? "s" : "") + " équipé" + (opp.items > 1 ? "s" : "") + " sur les joueurs." : "Aucun objet équipé sur les joueurs.";
+    $("kz-opp-items").textContent = opp.items ? opp.items + " objet" + (opp.items > 1 ? "s" : "") + " sur les joueurs" : "Aucun";
   }
   // ----------------------------------------------------------------- Carnet
   function markClass(mark) { return mark === "+" ? " is-plus" : mark === "-" ? " is-minus" : ""; }
@@ -140,7 +169,7 @@
         r.mark = r.mark === m[0] ? "" : m[0];
         saveNote({ member: r.id, mark: r.mark });
         Array.prototype.forEach.call(box.children, function (x, i) { x.setAttribute("aria-pressed", String(r.mark === ["+", "-"][i])); });
-        box.closest("tr").className = "kz-mark-row" + markClass(r.mark);
+        box.closest(".sd-roster-row").className = "sd-roster-row" + markClass(r.mark);
       });
       box.appendChild(b);
     });
@@ -149,17 +178,24 @@
   function dots(n, total) { var s = ""; for (var i = 0; i < total; i++) s += i < n ? "●" : "○"; return s; }
   function renderScore(wins) {
     var need = Math.floor(state.bo / 2) + 1;
-    $("kz-score").textContent = (state.round ? state.round.charAt(0).toUpperCase() + state.round.slice(1) + " · " : "") +
-      "Bo" + state.bo + " — toi " + dots(wins[0], need) + "  " + dots(wins[1], need) + " adversaire";
+    var sc = $("kz-score");
+    sc.textContent = "";
+    sc.appendChild(el("span", { class: "sd-muted", text: (state.round ? state.round.charAt(0).toUpperCase() + state.round.slice(1) + " · " : "") + "Bo" + state.bo }));
+    sc.appendChild(el("b", { text: (state.me ? state.me.short : "Toi") + " " }));
+    sc.appendChild(el("span", { class: "sd-dots is-me", "aria-label": wins[0] + " manche" + (wins[0] > 1 ? "s" : "") + " gagnée" + (wins[0] > 1 ? "s" : ""), text: dots(wins[0], need) }));
+    sc.appendChild(el("span", { class: "sd-dots is-opp", "aria-label": wins[1] + " manche" + (wins[1] > 1 ? "s" : "") + " perdue" + (wins[1] > 1 ? "s" : ""), text: dots(wins[1], need) }));
+    sc.appendChild(el("b", { text: " " + (state.opp ? state.opp.short : "Adversaire") }));
   }
   function renderStatic() {
     if (!state.me) return;
     $("kz-me-name").textContent = state.me.name;
+    $("kz-me-short").textContent = state.me.short || state.me.name;
     typeBadge($("kz-me-type"), state.me.type);
-    $("kz-me-level").textContent = "niv. " + state.me.level;
+    $("kz-me-level").textContent = "N" + state.me.level;
     $("kz-opp-name").textContent = state.opp.name;
     typeBadge($("kz-opp-type"), state.opp.type);
-    $("kz-opp-level").textContent = "niv. ~" + state.opp.level;
+    $("kz-opp-level").textContent = "N~" + state.opp.level;
+    $("kz-turn").textContent = "Manche " + (state.manche_no || 1) + " · Tour " + (state.turn || 1);
     // Les événements du jour sont dans les fiches latérales.
     statusBadges($("kz-me-status"), state.me.status);
     statusBadges($("kz-opp-status"), state.opp.status);
@@ -171,7 +207,9 @@
   }
   function showHp(meHp, meMax, oppPct) {
     setHp($("kz-me-hp"), 100 * meHp / meMax);
-    $("kz-me-hptext").textContent = meHp + " / " + meMax + " PV";
+    $("kz-me-hptext").textContent = "PV " + meHp + "/" + meMax;
+    $("kz-me-hppct").textContent = Math.round(100 * meHp / meMax) + " %";
+    $("kz-opp-hppct").textContent = Math.round(oppPct) + " %";
     $("kz-me-meter").setAttribute("aria-valuemax", meMax);
     $("kz-me-meter").setAttribute("aria-valuenow", meHp);
     setHp($("kz-opp-hp"), oppPct);
@@ -213,17 +251,27 @@
     return el("span", { class: "kz-eff " + (x > 1 ? "is-super" : "is-weak"),
                         text: x > 1 ? "Super efficace ×2" : "Pas très efficace ×0,5" });
   }
+  // Les attaques, en boutons à la Showdown : nom au centre, type et puissance
+  // dessous, puis les effets qui comptent pour choisir (efficacité, statut…).
+  function moveTitle(m, fx) {
+    var parts = [m.name + " (" + m.type + ", " + (m.cat === "statut" ? "statut" : m.cat) + ")"];
+    if (m.cat !== "statut") parts.push("Puissance " + m.power + ", précision " + m.acc + " %");
+    if (m.protect) parts.push(m.protect_text);
+    if (m.terrain) parts.push(m.terrain_text);
+    if (m.boost_text) parts.push(m.boost_text);
+    if (fx) parts.push(fx.name + " " + m.chance + " % : " + fx.help);
+    [m.drop_text, m.recoil_text, m.recharge_text].forEach(function (t) { if (t) parts.push(t); });
+    return parts.join("\n");
+  }
   function renderMoves() {
     var box = $("kz-moves");
     box.textContent = "";
     if (!state.me) return;
     var lock = state.me.lock;
     if (state.me.recharging) {
-      // Ultralaser : un tour sans agir, un seul bouton pour le passer.
-      var r = el("button", { type: "button", class: "kz-move kz-recharge-btn" }, [
-        el("span", { class: "kz-move-top" }, [el("kbd", { class: "kz-key", "aria-hidden": "true", text: "1" }),
-          el("b", { text: "Recharger" })]),
-        el("span", { class: "kz-move-stats", text: "Ton équipe doit souffler après sa grosse attaque : ce tour, elle n'agit pas." })]);
+      var r = el("button", { type: "button", class: "kz-move sd-move is-recharge" }, [
+        el("span", { class: "sd-move-name", text: "Recharger" }),
+        el("span", { class: "sd-move-sub", text: "Ton équipe souffle après sa grosse attaque : elle passe ce tour." })]);
       r.addEventListener("click", function () { attack(lock !== null && lock !== undefined ? lock : 0); });
       box.appendChild(r);
       renderBag();
@@ -232,27 +280,26 @@
     var heldName = state.me.held && state.held_items[state.me.held] ? state.held_items[state.me.held].name : "";
     state.me.moves.forEach(function (m, i) {
       var fx = m.effect ? effects[m.effect] : null;
-      var stab = m.type === state.me.type;
+      var stab = m.type === state.me.type && m.cat !== "statut";
       var locked = lock !== null && lock !== undefined && lock !== i;
-      var b = el("button", { type: "button", class: "kz-move" + (locked ? " is-locked" : ""), "data-type": m.type,
-                             title: locked ? "Bloqué par " + heldName : "" }, [
-        el("span", { class: "kz-move-top" }, [el("kbd", { class: "kz-key", "aria-hidden": "true", text: String(i + 1) }),
-          el("b", { text: m.name }), el("span", { class: "kz-type", "data-type": m.type, text: m.type })]),
-        m.cat === "statut"
-          ? el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
-              el("span", { class: "kz-boost-text", text: m.protect ? m.protect_text : m.terrain ? m.terrain_text : m.boost_text }),
-              m.protect && state.me.protect_chain ? el("span", { class: "kz-drop", text: "Enchaînée : 1 chance sur " + Math.pow(3, state.me.protect_chain) }) : null,
-              m.boost && m.boost.target !== "self" ? el("span", { text: "· Précision " + m.acc + " %" }) : null])
-          : el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
-              el("span", { text: "Puissance " + m.power }),
-              stab ? el("span", { class: "kz-stab", title: "Même type que l'équipe : dégâts " + (state.me.stab || "×1.5"), text: state.me.stab || "×1.5" }) : null,
-              el("span", { text: "· Précision " + m.acc + " %" })]),
+      var tags = [
         m.cat === "statut" ? null : effBadge(m.type),
-        fx ? el("span", { class: "kz-effect", "data-effect": m.effect, title: fx.help, text: fx.name + " " + m.chance + " %" }) : null,
-        m.drop_text ? el("span", { class: "kz-drop", title: "Après l'attaque, ton équipe perd ces crans de stats.", text: m.drop_text }) : null,
-        m.recoil_text ? el("span", { class: "kz-drop", title: "Ton équipe perd cette part des dégâts qu'elle inflige.", text: m.recoil_text }) : null,
-        m.recharge_text ? el("span", { class: "kz-drop", title: "Après avoir touché, ton équipe passe le tour suivant.", text: m.recharge_text }) : null,
-        locked ? el("span", { class: "kz-lock", text: "Bloqué par " + heldName }) : null,
+        stab ? el("span", { class: "sd-tag is-stab", title: "Même type que l'équipe", text: "STAB " + (state.me.stab || "×1.5").replace(".", ",") }) : null,
+        fx ? el("span", { class: "sd-tag kz-effect", "data-effect": m.effect, text: fx.name + " " + m.chance + " %" }) : null,
+        m.boost_text ? el("span", { class: "sd-tag", text: m.boost_text }) : null,
+        m.protect ? el("span", { class: "sd-tag", text: "Protection" + (state.me.protect_chain ? " · 1 chance sur " + Math.pow(3, state.me.protect_chain) : "") }) : null,
+        m.terrain ? el("span", { class: "sd-tag", text: "Âme · " + m.terrain + " ×1,5" }) : null,
+        m.drop_text ? el("span", { class: "sd-tag is-cost", text: m.drop_text }) : null,
+        m.recoil_text ? el("span", { class: "sd-tag is-cost", text: m.recoil_text }) : null,
+        m.recharge ? el("span", { class: "sd-tag is-cost", text: "Recharge" }) : null,
+        locked ? el("span", { class: "sd-tag is-cost", text: "Bloqué par " + heldName }) : null,
+      ].filter(Boolean);
+      var b = el("button", { type: "button", class: "kz-move sd-move" + (locked ? " is-locked" : ""), "data-type": m.type,
+                             title: moveTitle(m, fx) }, [
+        el("span", { class: "sd-move-name" }, [el("kbd", { class: "sd-key", "aria-hidden": "true", text: String(i + 1) }), m.name]),
+        el("span", { class: "sd-move-sub" }, [catIcon(m.cat), el("span", { text: m.type }),
+          el("span", { class: "sd-move-pp", text: m.cat === "statut" ? (m.boost && m.boost.target === "opp" ? m.acc + " %" : "—") : m.power + " · " + m.acc + " %" })]),
+        tags.length ? el("span", { class: "sd-move-tags" }, tags) : null,
       ]);
       if (locked) b.disabled = true;
       b.addEventListener("click", function () { attack(i); });
@@ -271,7 +318,7 @@
     if (!keys.length) return;
     var full = state.me.hp >= state.me.max;
     var why = state.me.potion_used ? "Déjà une potion cette manche." : full ? "Tes PV sont au maximum." : "";
-    bag.appendChild(el("span", { class: "small muted", text: "Sac" }));
+    bag.appendChild(el("h2", { class: "sd-label", text: "Sac" }));
     keys.forEach(function (k) {
       var p = state.potion_items[k];
       var b = el("button", { type: "button", class: "kz-potion-btn", title: why || p.text, "data-potion": k }, [
@@ -453,8 +500,7 @@
         var p = el("p", { class: line.who === "me" ? "is-me" : "is-opp" }, [
           item ? el("img", { src: item.icon, alt: "", width: "18", height: "18", class: "kz-log-icon" }) : null, describe(line)]);
         if (line.event || line.inflict) p.className += " is-effect";
-        log.insertBefore(p, log.firstChild);
-        while (log.children.length > 8) log.removeChild(log.lastChild);
+        logAdd(p);
       };
       i += 1;
       if (delay) { pendingShow = show; timerShow = setTimeout(show, delay); } else show();
@@ -462,6 +508,14 @@
     }
     next();
   }
+  // Le journal se lit de haut en bas, tour par tour, comme sur Showdown.
+  function logAdd(node) {
+    var log = $("kz-log");
+    log.appendChild(node);
+    while (log.children.length > 120) log.removeChild(log.firstChild);
+    log.scrollTop = log.scrollHeight;
+  }
+  function logHeading(text) { logAdd(el("h3", { class: "sd-log-turn", text: text })); }
   function setBusy(v) {
     busy = v;
     Array.prototype.forEach.call(document.querySelectorAll(".kz-move"), function (b) { b.disabled = v || b.classList.contains("is-locked"); });
@@ -481,11 +535,12 @@
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, data: j }; }); })
       .then(function (res) {
         if (!res.ok) {
-          $("kz-log").insertBefore(el("p", { text: res.data.error || "Erreur." }), $("kz-log").firstChild);
+          logAdd(el("p", { class: "is-error", text: res.data.error || "Erreur." }));
           setBusy(false);
           return;
         }
         var next = res.data;
+        logHeading("Manche " + (state.manche_no || 1) + " · Tour " + (state.turn || 1));
         playLog(next.log || [], function () {
           if (!next.me) { finish(next); return; }
           state = next;
@@ -494,7 +549,8 @@
           renderPanels();
           showHp(state.me.hp, state.me.max, state.opp.hp_pct);
           if (next.manche_over) {
-            $("kz-log").insertBefore(el("p", { class: "kz-manche", text: next.manche_over === "me" ? "Manche gagnée !" : "Manche perdue." }), $("kz-log").firstChild);
+            logAdd(el("p", { class: "sd-log-manche " + (next.manche_over === "me" ? "is-win" : "is-loss"),
+                             text: next.manche_over === "me" ? "Manche gagnée !" : "Manche perdue." }));
           }
           setBusy(false);
         });
@@ -623,8 +679,15 @@
     }
   });
   renderSpeed();
+  // La table des types, repliée derrière son icône : Échap ou un clic ailleurs la referme.
+  var pop = $("kz-typechart-pop");
+  if (pop) {
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && pop.open) { pop.open = false; pop.querySelector("summary").focus(); } });
+    document.addEventListener("click", function (e) { if (pop.open && !pop.contains(e.target)) pop.open = false; });
+  }
 
   if (state.me) {
+    logHeading("Bo" + state.bo + " contre " + state.opp.name);
     renderTypeChart();
     renderPanels();
     renderStatic();

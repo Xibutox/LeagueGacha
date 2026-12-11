@@ -260,6 +260,7 @@ def battle_payload(run: KaizoRun) -> dict:
     for row in kaizo.team_sheet(state):
         event = match["me_events"].get(row["role"])
         sheet.append({"role": row["role"], "ign": row["ign"], "level": row["level"], "stat": row["stat_label"],
+                      "key": row["stat"], "short": row["stat_short"], "photo": row["photo"],
                       "value": int(values[row["stat"]]), "item": row["item"]["name"] if row["item"] else "",
                       "item_icon": item_icons.get(row["item"]["stat"], "") if row["item"] else "",
                       "event": event})
@@ -290,6 +291,8 @@ def battle_payload(run: KaizoRun) -> dict:
         "patch": state.get("patch"), "patch_text": R.patch_text(state.get("patch")),
         "terrain": manche.get("terrain"),
         "wins": match["wins"], "bo": match["bo"], "manche_over": match.get("manche_over"),
+        "turn": manche.get("turn", 0) + 1, "manche_no": min(sum(match["wins"]) + 1, match["bo"]),
+        "stat_cap": R.STAT_CAP,
         "round": kaizo.ROUND_LABELS.get(match.get("round") or "", ""), "phase": match["phase"],
     })
     out["log"] = _log_lines(match.get("log", []), match.get("log_max") or manche["max"])

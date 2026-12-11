@@ -627,7 +627,9 @@ def scouting(state: dict, team_key: str) -> dict:
     roster = []
     for role in R.MEMBERS:
         pid = team["roster"].get(role)
-        roster.append({"role": role, "id": "" if pid is None else str(pid), "ign": member_info(state, pid)["ign"],
+        info = member_info(state, pid)
+        roster.append({"role": role, "id": "" if pid is None else str(pid), "ign": info["ign"],
+                       "photo": info.get("photo", ""),
                        "mark": marks.get(str(pid), "") if pid is not None else ""})
     played = [h for h in state["history"] if h.get("opp") == team_key]
     return {"key": team_key, "roster": roster, "note": (notes.get("teams") or {}).get(team_key, ""),

@@ -1,83 +1,122 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Combat — Kaizo — LeagueGacha{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/kaizo-showdown.css' %}?v=3">{% endblock %}
 {% block content %}
-<div class="kz-combat-head">{% include "cards/_kaizo_runbar.html" %}</div>
-<div class="kz-battle-layout" id="kz-battle" data-attack-url="{% url 'cards:kaizo_attack' %}" data-note-url="{% url 'cards:kaizo_note' %}">
-  <aside class="kz-panel is-me" aria-labelledby="kz-me-panel-title">
-    <h2 id="kz-me-panel-title">Ton équipe</h2>
-    <p class="kz-panel-tags"><span class="kz-type" id="kz-me-ptype"></span> <b id="kz-me-talent"></b></p>
-    <p class="muted small" id="kz-me-talent-help"></p>
-    <p class="small" id="kz-me-identity"></p>
-    <p class="small kz-patch-line" id="kz-patch"></p>
-    <div class="kz-panel-held" id="kz-me-held"></div>
-    <table class="kz-panel-table">
-      <thead><tr><th scope="col">Poste</th><th scope="col">Stat</th><th scope="col" class="num">Niv.</th><th scope="col" class="num">Valeur</th></tr></thead>
-      <tbody id="kz-me-sheet"></tbody>
-    </table>
-  </aside>
-
-  <div class="kz-battle">
-    <div class="kz-score" id="kz-score" aria-live="polite"></div>
-    <div class="kz-arena" id="kz-arena">
-      <div class="kz-plate is-opp">
-        <div class="kz-name"><b id="kz-opp-name"></b> <span class="kz-type" id="kz-opp-type"></span> <span class="muted small" id="kz-opp-level"></span> <span id="kz-opp-status"></span> <span id="kz-opp-stages" class="kz-stages"></span></div>
-        <div class="kz-hp" role="meter" aria-label="PV adverses" aria-valuemin="0" aria-valuemax="100" id="kz-opp-meter"><span id="kz-opp-hp"></span></div>
-        <div class="muted small" id="kz-opp-info"></div>
-      </div>
-      <div class="kz-crest is-opp" id="kz-opp-crest" aria-hidden="true"></div>
-      <div class="kz-crest is-me" id="kz-me-crest" aria-hidden="true"></div>
-      <div class="kz-plate is-me">
-        <div class="kz-name"><b id="kz-me-name"></b> <span class="kz-type" id="kz-me-type"></span> <span class="muted small" id="kz-me-level"></span> <span id="kz-me-status"></span> <span id="kz-me-stages" class="kz-stages"></span></div>
-        <div class="kz-hp" role="meter" aria-label="Tes PV" aria-valuemin="0" id="kz-me-meter"><span id="kz-me-hp"></span></div>
-        <div class="small"><b id="kz-me-hptext"></b> <span class="muted" id="kz-me-info"></span></div>
-      </div>
-    </div>
-    <p class="kz-terrain" id="kz-terrain" hidden></p>
-    <div class="kz-log" id="kz-log" aria-live="polite" title="Clique pour passer l'animation"></div>
-    <div class="kz-comfort">
-      <div class="kz-speed" role="group" aria-label="Vitesse du combat">
-        <span class="small muted">Vitesse</span>
-        <button type="button" data-kz-speed="normal" aria-pressed="true">Normale</button>
-        <button type="button" data-kz-speed="rapide" aria-pressed="false">Rapide</button>
-        <button type="button" data-kz-speed="instant" aria-pressed="false">Instantanée</button>
-      </div>
-      <button type="button" id="kz-sound" class="kz-sound" aria-pressed="true">Son activé</button>
-      <p class="small muted kz-keys"><kbd>1</kbd>–<kbd>4</kbd> attaquer · <kbd>Espace</kbd> passer l'animation · <kbd>Entrée</kbd> continuer</p>
-    </div>
-    <div class="kz-movegrid" id="kz-moves"></div>
-    <div class="kz-bag-row" id="kz-bag" hidden aria-label="Sac"></div>
-    <div class="kz-end" id="kz-end" hidden>
-      <p id="kz-end-text"></p>
-      <a class="btn btn-gold" href="{% url 'cards:kaizo' %}" id="kz-end-next">Voir le bilan et la boutique</a>
-    </div>
+{% comment %}L'écran de combat, à la manière de Pokémon Showdown : la scène, les
+commandes dessous, le journal à côté, et un panneau d'infos (tes stats, le carnet
+sur l'adversaire). Sur PC large, trois colonnes ; sur téléphone, tout s'empile.{% endcomment %}
+<div class="sd-page" id="kz-battle" data-attack-url="{% url 'cards:kaizo_attack' %}" data-note-url="{% url 'cards:kaizo_note' %}">
+  <div class="sd-top">
+    <p class="sd-score" id="kz-score" aria-live="polite"></p>
+    {% include "cards/_kaizo_runbar.html" %}
   </div>
 
-  <div class="kz-side-col">
-  <aside class="kz-panel is-opp" aria-labelledby="kz-opp-panel-title">
-    <h2 id="kz-opp-panel-title">Adversaire</h2>
-    <p class="kz-panel-tags"><span class="kz-type" id="kz-opp-ptype"></span> <span class="muted">niveau <b id="kz-opp-plevel"></b></span></p>
-    <p class="muted small">Talent et stats inconnus. <span id="kz-opp-record"></span></p>
-    <table class="kz-panel-table">
-      <thead><tr><th scope="col">Poste</th><th scope="col">Joueur</th><th scope="col" class="num">Carnet</th></tr></thead>
-      <tbody id="kz-opp-sheet"></tbody>
-    </table>
-    <p class="small" id="kz-opp-items"></p>
-    <div class="kz-panel-held" id="kz-opp-held"></div>
-    <div class="kz-team-note">
-      <label for="kz-team-note" class="small muted">Note sur l'équipe</label>
-      <textarea id="kz-team-note" rows="3" maxlength="{{ note_max }}" placeholder="Ex. : rapide, frappe fort en spécial"></textarea>
-      <span class="kz-note-saved" id="kz-note-saved" aria-live="polite"></span>
-    </div>
-  </aside>
-  <figure class="kz-panel kz-typechart">
-    <figcaption id="kz-typechart-title">Table des types <span class="muted small">— chaque type bat celui vers lequel il pointe (×2) et subit ×0,5 dans l'autre sens</span></figcaption>
-    <div id="kz-typechart"></div>
-    <p class="small" id="kz-typechart-sum"></p>
-  </figure>
+  <div class="sd-grid">
+    <section class="sd-main" aria-label="Combat">
+      <div class="sd-scene" id="kz-arena">
+        <p class="sd-turn" id="kz-turn"></p>
+        <p class="sd-terrain" id="kz-terrain" hidden></p>
+        <div class="sd-plate is-opp">
+          <div class="sd-plate-name"><b id="kz-opp-name"></b> <span class="sd-lv" id="kz-opp-level"></span></div>
+          <div class="sd-hpline">
+            <div class="sd-hp" role="meter" aria-label="PV adverses" aria-valuemin="0" aria-valuemax="100" id="kz-opp-meter"><span id="kz-opp-hp"></span></div>
+            <span class="sd-hppct" id="kz-opp-hppct"></span>
+          </div>
+          <div class="sd-tags"><span class="kz-type" id="kz-opp-type"></span><span id="kz-opp-status"></span><span id="kz-opp-stages" class="sd-stages"></span></div>
+        </div>
+        <div class="sd-pad is-opp"><div class="sd-sprite" id="kz-opp-crest" aria-hidden="true"></div></div>
+        <div class="sd-pad is-me"><div class="sd-sprite" id="kz-me-crest" aria-hidden="true"></div></div>
+        <div class="sd-plate is-me">
+          <div class="sd-plate-name"><b id="kz-me-name"></b> <span class="sd-lv" id="kz-me-level"></span></div>
+          <div class="sd-hpline">
+            <div class="sd-hp" role="meter" aria-label="Tes PV" aria-valuemin="0" id="kz-me-meter"><span id="kz-me-hp"></span></div>
+            <span class="sd-hppct" id="kz-me-hppct"></span>
+          </div>
+          <div class="sd-tags"><span class="kz-type" id="kz-me-type"></span><span id="kz-me-status"></span><span id="kz-me-stages" class="sd-stages"></span></div>
+        </div>
+      </div>
+
+      <div class="sd-controls">
+        <div class="sd-prompt">
+          <p>Que va faire <b id="kz-me-short"></b> ? <span class="sd-hpbox" id="kz-me-hptext"></span></p>
+          <div class="sd-comfort">
+            <div class="sd-speed" role="group" aria-label="Vitesse du combat">
+              <button type="button" data-kz-speed="normal" aria-pressed="true">Normale</button>
+              <button type="button" data-kz-speed="rapide" aria-pressed="false">Rapide</button>
+              <button type="button" data-kz-speed="instant" aria-pressed="false">Instantanée</button>
+            </div>
+            <button type="button" id="kz-sound" class="sd-sound" aria-pressed="true">Son activé</button>
+          </div>
+        </div>
+        <h2 class="sd-label">Attaques</h2>
+        <div class="sd-moves" id="kz-moves"></div>
+        <div class="sd-bag" id="kz-bag" hidden aria-label="Sac"></div>
+        <div class="sd-end" id="kz-end" hidden>
+          <p id="kz-end-text"></p>
+          <a class="btn btn-gold" href="{% url 'cards:kaizo' %}" id="kz-end-next">Voir le bilan et la boutique</a>
+        </div>
+        <p class="sd-keys"><kbd>1</kbd>–<kbd>4</kbd> attaquer · <kbd>Espace</kbd> passer l'animation · <kbd>Entrée</kbd> continuer</p>
+      </div>
+    </section>
+
+    <section class="sd-logcol" aria-label="Journal du combat">
+      <div class="sd-log" id="kz-log" aria-live="polite" title="Clique pour passer l'animation"></div>
+    </section>
+
+    <aside class="sd-info" aria-label="Les équipes">
+      <section class="sd-box" aria-labelledby="kz-me-panel-title">
+        <div class="sd-box-head">
+          <h2 id="kz-me-panel-title">Ton équipe</h2>
+          <span class="kz-type" id="kz-me-ptype"></span>
+        </div>
+        <table class="sd-stats">
+          <caption class="sr-only">Les stats de ton équipe en combat</caption>
+          <tbody id="kz-me-sheet"></tbody>
+          <tfoot><tr><th scope="row" colspan="3">Total</th><td class="sd-bar-cell"><span class="sd-bar is-total" id="kz-me-totalbar"></span></td><td class="num" id="kz-me-total"></td></tr></tfoot>
+        </table>
+        <dl class="sd-traits">
+          <div><dt>Talent</dt><dd><b id="kz-me-talent"></b> <span id="kz-me-talent-help"></span></dd></div>
+          <div><dt>Identité</dt><dd id="kz-me-identity"></dd></div>
+          <div><dt>Objet tenu</dt><dd id="kz-me-held"></dd></div>
+          <div id="kz-patch-row"><dt>Patch</dt><dd id="kz-patch"></dd></div>
+        </dl>
+      </section>
+
+      <section class="sd-box" aria-labelledby="kz-opp-panel-title">
+        <div class="sd-box-head">
+          <h2 id="kz-opp-panel-title">Adversaire</h2>
+          <span class="kz-type" id="kz-opp-ptype"></span>
+          <span class="sd-muted">niv. <b id="kz-opp-plevel"></b></span>
+        </div>
+        <p class="sd-muted sd-small">Talent et stats inconnus : ils se dévoilent en combat. <span id="kz-opp-record"></span></p>
+        <ul class="sd-roster" id="kz-opp-sheet"></ul>
+        <dl class="sd-traits">
+          <div><dt>Objet tenu</dt><dd id="kz-opp-held"></dd></div>
+          <div><dt>Équipement</dt><dd id="kz-opp-items"></dd></div>
+        </dl>
+        <div class="sd-note">
+          <label for="kz-team-note">Ta note sur l'équipe</label>
+          <textarea id="kz-team-note" rows="2" maxlength="{{ note_max }}" placeholder="Ex. : rapide, frappe fort en spécial"></textarea>
+          <span class="sd-note-saved" id="kz-note-saved" aria-live="polite"></span>
+        </div>
+      </section>
+    </aside>
   </div>
+
+  <details class="sd-typechart" id="kz-typechart-pop">
+    <summary aria-label="Table des types">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2.5l9 6.6-3.4 10.6H6.4L3 9.1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 7l4.6 3.4-1.8 5.4H9.2l-1.8-5.4z" fill="currentColor" opacity=".35"/></svg>
+      <span>Types</span>
+    </summary>
+    <figure class="sd-typechart-card">
+      <figcaption id="kz-typechart-title">Table des types <span>chaque type bat celui vers lequel il pointe (×2) et subit ×0,5 dans l'autre sens</span></figcaption>
+      <div id="kz-typechart"></div>
+      <p id="kz-typechart-sum"></p>
+    </figure>
+  </details>
 </div>
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=53" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=61" defer></script>{% endblock %}
