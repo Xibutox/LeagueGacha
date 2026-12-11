@@ -480,6 +480,21 @@ def roll_moveset(rng: random.Random, team_type: str = "") -> list[dict]:
     return moves
 
 
+#: Le joueur apprend une attaque tous les 2 à 6 matchs (4 en moyenne) : environ
+#: 4 par split, régulièrement sur l'année. Les adversaires, eux, apprennent par niveau.
+LEARN_MATCH_GAP = (2, 6)
+
+
+def schedule_by_matches(rng: random.Random, entries: list[dict], start: int = 0) -> list[dict]:
+    """Recale une liste d'attaques à apprendre sur le nombre de matchs joués."""
+    played = start
+    out = []
+    for entry in entries:
+        played += rng.randint(*LEARN_MATCH_GAP)
+        out.append({**entry, "match": played})
+    return out
+
+
 def roll_learnset(rng: random.Random, start: int, moves: list[dict], gap=(2, 5)) -> list[dict]:
     """Les attaques que l'équipe apprendra : tirées dès le début de la
     partie, à des niveaux irréguliers (tous les 2 à 5 niveaux)."""

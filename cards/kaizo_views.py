@@ -67,6 +67,11 @@ def kaizo_home(request):
         "me": me, "talent": R.TALENTS.get(me["talent"], {}), "planned": planned,
         "identity": R.identity_info(me.get("identity") or ""), "patch": state.get("patch"),
         "patch_text": R.patch_text(state.get("patch")), "next_learn": kaizo.next_learn_level(state),
+        "next_learn_in": kaizo.next_learn_in(state),
+        "next_is_match": bool(state.get("result")) and not state.get("stage_done")
+        and state.get("pos", 0) < len(state.get("plan") or []),
+        "competition": competition_view(state),
+        **_next_after_result(state),
         "offers_waiting": len(me.get("offers") or []),
         "opp": opp, "scout": kaizo.scouting(state, planned["opp"]) if opp else None,
         "opp_logo": _logos(planned["opp"]).get(planned["opp"], "") if opp else "", "note_max": kaizo.NOTE_MAX,
@@ -92,9 +97,7 @@ def kaizo_home(request):
         "xp": kaizo.xp_progress(state),
         "type_list": ",".join(R.TYPES), "tc_mine": me.get("type", ""),
         "quick_equip": quick,
-        "reserve": [{**item, "index": i, "label": R.STAT_LABELS[item["stat"]], "role": R.ROLE_OF[item["stat"]]}
-                    for i, item in enumerate(me["items"])
-                    if kaizo.shop_open(state) and not (quick and quick["kind"] == "item" and quick["index"] == i)],
+
         "shop": [{**potions[k], "price": price, "owned": (me.get("potions") or {}).get(k, 0)}
                  for k, price in R.POTION_PRICES.items()] if kaizo.shop_open(state) else [],
         "bag_count": sum((me.get("potions") or {}).values()), "bag_max": R.POTION_BAG_MAX,
@@ -181,6 +184,10 @@ def kaizo_match(request, run):
 @_action
 def kaizo_continue(request, run):
     kaizo.continue_run(run)
+    # « Match suivant » : on enchaîne directement sur le combat, d'un seul clic.
+    if request.POST.get("play") and kaizo.next_match(run.state):
+        kaizo.start_match(run)
+        return redirect("cards:kaizo_combat")
     return redirect("cards:kaizo")
 
 
@@ -240,6 +247,74 @@ def _status_of(manche: dict, i: int) -> list[dict]:
     if (manche.get("confusion") or [0, 0])[i]:
         out.append({"id": "confusion", **R.EFFECTS["confusion"]})
     return out
+
+
+#: Les tours, en court, pour le graphe des tableaux.
+ROUND_SHORT = {"UQF": "Quarts", "USF": "Demies", "UF": "Finale haute", "GF": "Grande finale",
+               "LB1": "Bas · tour 1", "LB2": "Bas · tour 2", "LBF": "Finale basse",
+               "QF": "Quarts", "SF": "Demies", "F": "Finale"}
+
+
+def _bracket_columns(state: dict, matches: list[dict], codes: list[str]) -> list[dict]:
+    teams = state["world"]["teams"]
+    me = state["team"]
+    current = ((state.get("plan") or [{}])[state.get("pos", 0)] if state.get("plan")
+               and state.get("pos", 0) < len(state["plan"]) else {}).get("bracket_id")
+
+    def side(key, score, winner):
+        if not key:
+            return {"short": "?", "name": "À déterminer", "me": False, "won": False, "score": ""}
+        team = teams.get(key, {})
+        return {"short": team.get("short") or team.get("name", key)[:4], "name": team.get("name", key),
+                "me": key == me, "won": winner == key, "score": "" if score is None else score}
+
+    cols = []
+    for code in codes:
+        ms = [m for m in matches if m["code"] == code]
+        if not ms:
+            continue
+        cols.append({"label": ROUND_SHORT.get(code, code), "matches": [
+            {"a": side(m["a"], (m["score"] or [None, None])[0], m["winner"]),
+             "b": side(m["b"], (m["score"] or [None, None])[1], m["winner"]),
+             "done": bool(m["winner"]), "mine": me in (m["a"], m["b"]),
+             "current": m["id"] == current and not m["winner"]}
+            for m in ms]})
+    return cols
+
+
+def _next_after_result(state: dict) -> dict:
+    """Le match qui suit le bilan affiché, pour le bouton « Match suivant »."""
+    plan, pos = state.get("plan") or [], state.get("pos", 0)
+    if not state.get("result") or state.get("stage_done") or pos >= len(plan):
+        return {"next_plan": None, "next_opp": None, "next_round_label": ""}
+    nxt = plan[pos]
+    return {"next_plan": nxt, "next_opp": state["world"]["teams"][nxt["opp"]],
+            "next_round_label": kaizo.ROUND_LABELS.get(nxt.get("round"), "")}
+
+
+def competition_view(state: dict) -> dict | None:
+    """Le graphe de la compétition en cours : tableau des playoffs, ou groupe
+    et phase finale d'un international."""
+    stage = kaizo.current_stage(state)
+    if not stage:
+        return None
+    kind, value = stage
+    if kind == "playoffs" and (state.get("bracket") or {}).get("matches"):
+        b = state["bracket"]
+        return {"title": f"Playoffs du split {value}",
+                "upper": _bracket_columns(state, b["matches"], ["UQF", "USF", "UF", "GF"]),
+                "lower": _bracket_columns(state, b["matches"], ["LB1", "LB2", "LBF"])}
+    if kind == "intl" and state.get("intl"):
+        ev = state["intl"]
+        teams = state["world"]["teams"]
+        played = {h["opp"]: h for h in state["history"] if h["stage"] == state["stage"] and not h.get("round")}
+        group = [{"name": teams[k]["name"], "short": teams[k].get("short") or teams[k]["name"][:4],
+                  "result": ("V " if played[k]["won"] else "D ") + f"{played[k]['wins'][0]}–{played[k]['wins'][1]}"
+                  if k in played else "", "won": k in played and played[k]["won"]} for k in ev.get("group", [])]
+        return {"title": value, "group": group, "group_wins": ev.get("group_wins", 0),
+                "upper": _bracket_columns(state, ev["matches"], ["QF", "SF", "F"]) if ev.get("matches") else [],
+                "lower": []}
+    return None
 
 
 def _quick_equip(state: dict) -> dict | None:

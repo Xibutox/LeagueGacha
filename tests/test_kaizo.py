@@ -567,11 +567,24 @@ def test_potions_replace_an_attack_once_per_round(pool):
         kaizo.play(run, 0, potion="potion_rechargeable")  # pas dans le sac
 
 
-def test_every_match_gives_exactly_one_item(pool):
+def test_items_are_found_after_about_a_third_of_the_matches(pool):
     team = next(iter(pool["teams"]))
     state = sim.play_year(pool, team, "butin")
-    found = sum(bool(h.get("item")) + bool(h.get("held")) + bool(h.get("potion")) for h in state["history"])
-    assert found == len(state["history"])
+    per_match = [bool(h.get("item")) + bool(h.get("held")) + bool(h.get("potion")) for h in state["history"]]
+    assert max(per_match) <= 1
+    assert 0.15 < sum(per_match) / len(per_match) < 0.55
+
+
+def test_moves_are_learned_every_few_matches(pool):
+    """Environ 4 attaques par split (une tous les 2 à 6 matchs), et non plus par rafales de niveaux."""
+    team = next(iter(pool["teams"]))
+    state = sim.play_year(pool, team, "rythme")
+    learnset = state["me"]["learnset"]
+    due = [x["match"] for x in learnset if x["match"] <= len(state["history"])]
+    assert state["me"]["learned"] >= len(due)
+    gaps = [b - a for a, b in zip([0] + due, due)]
+    assert all(R.LEARN_MATCH_GAP[0] <= g <= R.LEARN_MATCH_GAP[1] for g in gaps)
+    assert 3 <= len(due) / max(1, len(state["history"]) / 16) <= 5.5
 
 
 def test_moves_are_learned_at_irregular_levels(pool):
@@ -645,7 +658,7 @@ def test_the_draw_comes_first_on_the_hub(client, django_user_model, pool):
     state["me"]["identity"] = "agressive"
     KaizoRun.objects.create(user=user, team_name="X", seed="tirage", state=state)
     page = client.get("/kaizo/").content.decode()
-    assert page.index("Ton tirage") < page.index("kz-hud") < page.index("Ton équipe")
+    assert page.index("Ton tirage") < page.index("Ton équipe") and "kz-draw is-fresh" in page
     sheet = kaizo.team_sheet(state)
     assert [m["stat"] for m in sheet] == ["hp", "atk", "def", "spa", "spd", "spe"]
     atk = next(m for m in sheet if m["stat"] == "atk")
@@ -935,7 +948,7 @@ def test_the_shop_opens_after_a_match_and_sells_potions(client, django_user_mode
     run.state["me"]["potions"] = {"potion": 2}
     run.save()
     page = client.get("/kaizo/").content.decode()
-    assert "Boutique" in page and "Acheter · 150 $" in page
+    assert "Boutique" in page and "150 $" in page
     response = client.post("/kaizo/boutique/", {"potion": "biscuit"})
     assert response.status_code == 302
     run.refresh_from_db()
@@ -979,12 +992,12 @@ def test_a_found_item_can_be_equipped_in_one_click(client, django_user_model, po
                            "xp": 40}
     run.save()
     page = client.get("/kaizo/").content.decode()
-    assert "Équiper sur le Bot" in page and "+40 XP" in page
+    assert "Équiper (Bot)" in page and "+40 XP" in page
     index = run.state["me"]["items"].index(item)
     client.post("/kaizo/objet/", {"item": index, "role": "Bot"})
     run.refresh_from_db()
     assert run.state["me"]["members"]["Bot"]["item"] == item
-    assert "Équiper sur le Bot" not in client.get("/kaizo/").content.decode()
+    assert 'name="item" value="%d"' % index not in client.get("/kaizo/").content.decode()
 
 
 def test_running_games_get_the_imported_coach_and_photos(db, pool):
@@ -1013,3 +1026,84 @@ def test_running_games_get_the_new_move_texts(pool):
     state["version"] = 2
     assert kaizo.migrate(state)
     assert state["me"]["moves"][1]["drop_text"] == "puis Atq ×0,5"
+
+
+# --------------------------------------------------------------------- Relance d'un clic, tableaux
+def test_next_match_in_one_click(client, django_user_model, pool):
+    run = _client_run(client, django_user_model, pool, "un-clic")
+    kaizo.enter_stage(run)
+    kaizo.start_match(run)
+    run.state["match"]["wins"] = [2, 0]
+    kaizo.end_match(run, True, random.Random(1))
+    run.save()
+    page = client.get("/kaizo/").content.decode()
+    assert "Match suivant" in page and 'name="play" value="1"' in page
+    response = client.post("/kaizo/suite/", {"play": "1"})
+    assert response.status_code == 302 and response.url.endswith("/kaizo/combat/")
+    run.refresh_from_db()
+    assert run.state["match"] and not run.state["result"]
+
+
+def _year_until(pool, seed, kind):
+    """Une année simulée, arrêtée au premier match d'une étape donnée."""
+    rng = random.Random(seed)
+    big = sim.synthetic_pool(rng)
+    team = next(k for k, t in big["teams"].items() if t["league"] == "LEC" and t["tier"] == "top")
+    run = sim.Run(seed, kaizo.make_state(big, team, seed, 2026))
+    kaizo.enter_stage(run)
+    for _ in range(4000):
+        stage = kaizo.current_stage(run.state)
+        if stage is None or (stage[0] == kind and kaizo.next_match(run.state)):
+            return run
+        if run.state.get("result") or kaizo.next_match(run.state) is None:
+            kaizo.continue_run(run)
+            continue
+        kaizo.start_match(run)
+        kaizo.end_match(run, True, random.Random(len(run.state["history"])))
+    return run
+
+
+def test_playoffs_are_a_full_double_elimination_bracket():
+    run = _year_until(None, "tableau", "playoffs")
+    b = run.state["bracket"]
+    assert b and len(b["matches"]) == len(kaizo.BRACKETS[len(b["seeds"])])
+    me = run.state["team"]
+    planned = kaizo.next_match(run.state)
+    current = next(m for m in b["matches"] if m["id"] == planned["bracket_id"])
+    assert me in (current["a"], current["b"]) and planned["opp"] in (current["a"], current["b"])
+    # Une défaite dans le haut de tableau renvoie dans le bas ; tout le tableau finit par être joué.
+    rng = random.Random(3)
+    for _ in range(10):
+        if kaizo.current_stage(run.state)[0] != "playoffs" or not kaizo.next_match(run.state):
+            break
+        kaizo.start_match(run)
+        kaizo.end_match(run, False, rng)
+        if run.state.get("stage_done"):
+            break
+        kaizo.continue_run(run)
+    assert all(m["winner"] for m in b["matches"])
+    assert run.state["placements"]
+
+
+def test_the_hub_shows_the_bracket(client, django_user_model, pool):
+    run = _year_until(None, "graphe", "playoffs")
+    user = django_user_model.objects.create_user("graphe", password="x")
+    client.force_login(user)
+    KaizoRun.objects.create(user=user, team_name="X", seed="graphe", state=run.state)
+    page = client.get("/kaizo/").content.decode()
+    assert "Playoffs du split 1" in page and "kz-bm is-mine is-current" in page and "Tableau bas" in page
+
+
+def test_international_knockout_is_a_bracket(client, django_user_model):
+    run = _year_until(None, "mondial", "intl")
+    stage = kaizo.current_stage(run.state)
+    assert stage[0] == "intl"
+    rng = random.Random(4)
+    for _ in range(3):  # la phase de groupes, gagnée
+        kaizo.start_match(run)
+        kaizo.end_match(run, True, rng)
+        kaizo.continue_run(run)
+    ev = run.state["intl"]
+    assert ev["matches"] and run.state["team"] in ev["seeds"]
+    view = __import__("cards.kaizo_views", fromlist=["x"]).competition_view(run.state)
+    assert view["group"] and view["upper"] and view["upper"][-1]["label"] == "Finale"

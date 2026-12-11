@@ -43,8 +43,6 @@
 
 {% else %}
   {% include "cards/_kaizo_typechart.html" with tc_theirs=opp.type %}
-  {% if not result %}{% include "cards/_kaizo_draw.html" %}{% endif %}
-
   <section class="kz-hud">
     <div><span class="muted small">Équipe</span><b>{{ run.team_name }}</b><span class="muted small">{{ state.league }}</span></div>
     <div><span class="muted small">Étape</span><b>{{ stage }}</b></div>
@@ -53,7 +51,10 @@
     <div><span class="muted small">Score</span><b>{{ state.score }}</b></div>
     <div><span class="muted small">Argent</span><b>{{ me.money }} $</b></div>
     <div class="kz-hud-next">
-      {% if result %}
+      {% if result and next_is_match %}
+        <span class="muted small">À suivre{% if next_round_label %} · {{ next_round_label }}{% endif %}</span>
+        <b>{{ next_opp.short }} · Bo{{ next_plan.bo }}</b>
+      {% elif result %}
       {% elif in_mercato %}
         <span class="muted small">À suivre</span><b>Mercato</b>
       {% elif planned %}
@@ -63,7 +64,7 @@
     </div>
     {% if result or in_mercato or planned %}<div class="kz-hud-action">
       {% if result %}
-        <form method="post" action="{% url 'cards:kaizo_continue' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Continuer <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
+        <form method="post" action="{% url 'cards:kaizo_continue' %}" data-kz-primary>{% csrf_token %}{% if next_is_match %}<input type="hidden" name="play" value="1">{% endif %}<button class="btn btn-gold">{% if next_is_match %}Match suivant{% else %}Continuer{% endif %} <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
       {% elif in_mercato %}
         <form method="post" action="{% url 'cards:kaizo_mercato' %}" data-kz-primary>{% csrf_token %}<button class="btn btn-gold">Split suivant <kbd class="kz-enter" aria-hidden="true">Entrée</kbd></button></form>
       {% elif planned %}
@@ -72,98 +73,49 @@
     </div>{% endif %}
   </section>
 
+  <div class="kz-cols">
+    <div class="kz-col-play">
   {% if result %}
   <section class="panel kz-result{% if result.won %} is-win{% elif result.kind == 'match' %} is-loss{% endif %}">
     {% if result.kind == "match" %}
       <h2>{% if result.won %}Victoire{% else %}Défaite{% endif %} {{ result.wins.0 }}–{{ result.wins.1 }} contre {{ result.opp }}</h2>
       <ul class="kz-rewards">
-        {% if result.points %}<li>+{{ result.points }} point{{ result.points|pluralize }}</li>{% endif %}
         <li>+{{ result.money }} $</li>
-        {% if result.xp %}<li class="kz-xp-line">+{{ result.xp }} XP
-          <span class="kz-xp is-wide" role="progressbar" aria-label="Expérience vers le niveau {{ xp.next }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ xp.pct|floatformat:0 }}"><span style="width: {{ xp.pct|stringformat:'s' }}%"></span></span>
-          <span class="muted small">{{ xp.have }} / {{ xp.need }} vers le niveau {{ xp.next }}</span></li>{% endif %}
-        {% if result.item %}<li class="kz-found"><img src="{{ item_icons|get:result.item.stat }}" alt="" width="24" height="24"> Objet : {{ result.item.name }} (+{{ result.item.pct }} % {{ result_item_label }})</li>{% endif %}
-        {% if result_potion %}<li class="kz-found"><img src="{{ result_potion.icon }}" alt="" width="24" height="24"> Soin trouvé : <b>{{ result_potion.name }}</b> <span class="muted small">{{ result_potion.text }}</span></li>{% endif %}
-        {% if result_held %}<li class="kz-found"><img src="{{ result_held.icon }}" alt="" width="24" height="24"> Objet tenu trouvé : <b>{{ result_held.name }}</b> <span class="muted small">{{ result_held.text }}</span></li>{% endif %}
+        {% if result.xp %}<li class="kz-xp-line">+{{ result.xp }} XP <span class="kz-xp is-wide" role="progressbar" aria-label="Expérience vers le niveau {{ xp.next }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ xp.pct|floatformat:0 }}" title="{{ xp.have }} / {{ xp.need }} vers le niveau {{ xp.next }}"><span style="width: {{ xp.pct|stringformat:'s' }}%"></span></span></li>{% endif %}
         {% for e in result.evolutions %}<li class="kz-evo">{{ e.from }} évolue en {{ e.to }} !</li>{% endfor %}
-        {% if result.offer %}<li>Nouvelle attaque disponible : {{ result.offer.name }}</li>{% endif %}
       </ul>
-      {% if quick_equip %}
-      <div class="kz-quick-equip">
-        {% if quick_equip.kind == "item" %}
-        <p><b>{{ quick_equip.item.name }}</b> (+{{ quick_equip.item.pct }} % {{ result_item_label }}) va sur ton {{ quick_equip.role }}.
-          {% if quick_equip.current %}<span class="muted small">Il porte {{ quick_equip.current.name }} (+{{ quick_equip.current.pct }} %){% if not quick_equip.better %} : mieux ou aussi bien{% endif %}, qui retournera dans ton inventaire.</span>{% endif %}</p>
-        <form method="post" action="{% url 'cards:kaizo_equip' %}">{% csrf_token %}
-          <input type="hidden" name="item" value="{{ quick_equip.index }}"><input type="hidden" name="role" value="{{ quick_equip.role }}">
-          <button class="btn{% if quick_equip.better %} btn-gold{% endif %}">Équiper sur le {{ quick_equip.role }}</button>
-        </form>
-        {% else %}
-        <p><b>{{ result_held.name }}</b> : {{ result_held.text }}{% if quick_equip.current %} <span class="muted small">Il remplacera ton objet tenu actuel.</span>{% endif %}</p>
-        <form method="post" action="{% url 'cards:kaizo_hold' %}">{% csrf_token %}
-          <input type="hidden" name="held" value="{{ quick_equip.key }}">
-          <button class="btn btn-gold">Le faire tenir</button>
-        </form>
+      {% if result.item or result_potion or result_held %}
+      <div class="kz-found-row">
+        {% if result.item %}<img src="{{ item_icons|get:result.item.stat }}" alt="" width="28" height="28">
+          <span><b>{{ result.item.name }}</b> <span class="muted small">+{{ result.item.pct }} % {{ result_item_label }}{% if quick_equip.current %} · remplace {{ quick_equip.current.name }} (+{{ quick_equip.current.pct }} %){% endif %}</span></span>
+          {% if quick_equip.kind == "item" %}<form method="post" action="{% url 'cards:kaizo_equip' %}">{% csrf_token %}
+            <input type="hidden" name="item" value="{{ quick_equip.index }}"><input type="hidden" name="role" value="{{ quick_equip.role }}">
+            <button class="btn btn-small{% if quick_equip.better %} btn-gold{% endif %}">Équiper ({{ quick_equip.role }})</button></form>{% else %}<span class="muted small">Équipé</span>{% endif %}
+        {% elif result_held %}<img src="{{ result_held.icon }}" alt="" width="28" height="28">
+          <span><b>{{ result_held.name }}</b> <span class="muted small">{{ result_held.text }}</span></span>
+          {% if quick_equip.kind == "held" %}<form method="post" action="{% url 'cards:kaizo_hold' %}">{% csrf_token %}
+            <input type="hidden" name="held" value="{{ quick_equip.key }}"><button class="btn btn-small btn-gold">Tenir</button></form>{% else %}<span class="muted small">Tenu</span>{% endif %}
+        {% elif result_potion %}<img src="{{ result_potion.icon }}" alt="" width="28" height="28">
+          <span><b>{{ result_potion.name }}</b> <span class="muted small">{{ result_potion.text }} · dans le sac</span></span>
         {% endif %}
       </div>
-      {% endif %}
-      {% if reserve %}
-      <h3 class="small muted">Objets en réserve</h3>
-      <ul class="kz-reserve">
-        {% for it in reserve %}
-        <li><img src="{{ item_icons|get:it.stat }}" alt="" width="22" height="22"> <span><b>{{ it.name }}</b> <span class="muted small">+{{ it.pct }} % {{ it.label }}</span></span>
-          <form method="post" action="{% url 'cards:kaizo_equip' %}">{% csrf_token %}
-            <input type="hidden" name="item" value="{{ it.index }}"><input type="hidden" name="role" value="{{ it.role }}">
-            <button class="btn btn-small">Équiper sur le {{ it.role }}</button>
-          </form></li>
-        {% endfor %}
-      </ul>
       {% endif %}
     {% endif %}
     {% if result.note %}<p><b>{{ result.note }}</b></p>{% endif %}
     {% if result.text %}<p>{{ result.text }}</p>{% endif %}
-    <form method="post" action="{% url 'cards:kaizo_continue' %}">{% csrf_token %}<button class="btn btn-gold">Continuer</button></form>
   </section>
   {% endif %}
-
-  {% if shop %}
-  <section class="panel kz-shop" aria-labelledby="kz-shop-title">
-    <div class="kz-shop-head">
-      <h2 id="kz-shop-title">Boutique</h2>
-      <p class="small"><span class="muted">Argent</span> <b>{{ me.money }} $</b> · <span class="muted">Sac</span> <b>{{ bag_count }}/{{ bag_max }}</b></p>
-    </div>
-    <p class="small muted">Des soins pour les prochains matchs : une potion par manche, à la place d'une attaque. L'argent sert aussi au mercato.</p>
-    <ul class="kz-shop-list">
-      {% for p in shop %}
-      <li>
-        <img src="{{ p.icon }}" alt="" width="36" height="36">
-        <div><b>{{ p.name }}</b>{% if p.owned %} <span class="small muted">· {{ p.owned }} dans le sac</span>{% endif %}<p class="small muted">{{ p.text }}</p></div>
-        <form method="post" action="{% url 'cards:kaizo_shop' %}">{% csrf_token %}
-          <input type="hidden" name="potion" value="{{ p.id }}">
-          <button class="btn"{% if p.price > me.money or bag_count >= bag_max %} disabled title="{% if bag_count >= bag_max %}Sac plein{% else %}Pas assez d'argent{% endif %}"{% endif %}>Acheter · {{ p.price }} $</button>
-        </form>
-      </li>
-      {% endfor %}
-    </ul>
-  </section>
-  {% endif %}
-
-  {% if result %}{% include "cards/_kaizo_draw.html" %}{% endif %}
-
   {% if me.offer %}
   <section class="panel kz-offer">
-    <h3>Nouvelle attaque</h3>
+    <div class="kz-offer-head"><h3>Nouvelle attaque</h3>{% if offers_waiting %}<span class="muted small">{{ offers_waiting }} autre{{ offers_waiting|pluralize }} en attente</span>{% endif %}</div>
     <div class="kz-offer-card">{% include "cards/_kaizo_move.html" with m=me.offer team_type=me.type %}</div>
-    <form method="post" action="{% url 'cards:kaizo_offer' %}" class="kz-inline">{% csrf_token %}
-      <label for="kz-replace">Remplacer</label>
-      <select name="replace" id="kz-replace">
-        {% for m in me.moves %}<option value="{{ forloop.counter0 }}">{{ m.name }} ({{ m.power }}, {{ m.acc }} %)</option>{% endfor %}
-        <option value="">Garder mes attaques</option>
-      </select>
-      <button class="btn">Valider</button>
+    <form method="post" action="{% url 'cards:kaizo_offer' %}" class="kz-offer-pick">{% csrf_token %}
+      <span class="small muted">Remplacer :</span>
+      {% for m in me.moves %}<button class="btn btn-small" name="replace" value="{{ forloop.counter0 }}" title="{% if m.cat == 'statut' %}Statut{% else %}{{ m.power }} de puissance, {{ m.acc }} %{% endif %}">{{ m.name }}</button>{% endfor %}
+      <button class="btn btn-small kz-ghost" name="replace" value="">Garder les miennes</button>
     </form>
   </section>
   {% endif %}
-
   {% if in_mercato and not result %}
   <section class="panel">
     <h2>Mercato</h2>
@@ -227,6 +179,29 @@
   </section>
   {% endif %}
 
+  {% if shop %}
+  <section class="panel kz-shop" aria-labelledby="kz-shop-title">
+    <div class="kz-shop-head">
+      <h3 id="kz-shop-title">Boutique de soins</h3>
+      <span class="small muted">{{ me.money }} $ · sac {{ bag_count }}/{{ bag_max }}</span>
+    </div>
+    <ul class="kz-shop-list">
+      {% for p in shop %}
+      <li title="{{ p.text }}">
+        <img src="{{ p.icon }}" alt="" width="28" height="28">
+        <span><b>{{ p.name }}</b>{% if p.owned %} <span class="small muted">×{{ p.owned }}</span>{% endif %}<span class="small muted kz-shop-text">{{ p.text }}</span></span>
+        <form method="post" action="{% url 'cards:kaizo_shop' %}">{% csrf_token %}
+          <input type="hidden" name="potion" value="{{ p.id }}">
+          <button class="btn btn-small"{% if p.price > me.money or bag_count >= bag_max %} disabled title="{% if bag_count >= bag_max %}Sac plein{% else %}Pas assez d'argent{% endif %}"{% endif %}>{{ p.price }} $</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+    </div>
+    <div class="kz-col-team">
+  {% include "cards/_kaizo_draw.html" %}
   <section class="panel">
     <h2>Ton équipe</h2>
     {% if patch %}<dl class="kz-traits">
@@ -255,60 +230,50 @@
       </tbody>
     </table>
     </div>
-    <h3>Attaques</h3>
-    {% if next_learn %}<p class="small muted">Prochaine attaque apprise au niveau {{ next_learn }}{% if offers_waiting %} · {{ offers_waiting }} autre{{ offers_waiting|pluralize }} en attente{% endif %}.</p>{% endif %}
+    <h3>Attaques <span class="muted small">{% if next_learn_in %}· prochaine dans {{ next_learn_in }} match{{ next_learn_in|pluralize:"s" }}{% elif next_learn %}· prochaine au niveau {{ next_learn }}{% endif %}{% if offers_waiting %} · {{ offers_waiting }} en attente{% endif %}</span></h3>
     <ul class="kz-move-list">
       {% for m in me.moves %}<li>{% include "cards/_kaizo_move.html" with team_type=me.type %}</li>{% endfor %}
     </ul>
-    <h3>Soins</h3>
-    {% if potions %}
-      <ul class="kz-potions">{% for p in potions %}<li title="{{ p.text }}"><img src="{{ p.icon }}" alt="" width="28" height="28"><b>{{ p.name }}</b> <span class="muted small">×{{ p.count }} · {{ p.text }}</span></li>{% endfor %}</ul>
-      <p class="small muted">Une potion par manche, à la place d'une attaque.</p>
-    {% else %}
-      <p class="muted small">Aucune potion. On en trouve parfois après un match.</p>
-    {% endif %}
-    <h3>Objet tenu</h3>
-    {% if held %}
-      <p class="kz-held" title="{{ held.text }}"><img src="{{ held.icon }}" alt="" width="28" height="28"><b>{{ held.name }}</b> <span class="muted small">{{ held.text }}</span></p>
-    {% else %}
-      <p class="muted small">Aucun objet tenu. On en trouve parfois après un match.</p>
-    {% endif %}
-    {% if bag %}
-      <ul class="kz-bag">
-        {% for h in bag %}
-          <li{% if h.id == me.held %} class="is-held"{% endif %}>
-            <img src="{{ h.icon }}" alt="" width="40" height="40">
-            <span><b>{{ h.name }}</b><span class="kz-kind is-{{ h.kind }}">{% if h.kind == "bon" %}bon{% elif h.kind == "risque" %}à double tranchant{% else %}piégé{% endif %}</span></span>
-            <p>{{ h.text }}</p>
+    <div class="kz-kit">
+      <div>
+        <h3>Soins</h3>
+        {% if potions %}<ul class="kz-potions is-compact">{% for p in potions %}<li title="{{ p.text }}"><img src="{{ p.icon }}" alt="" width="24" height="24"><b>{{ p.name }}</b> <span class="muted small">×{{ p.count }}</span></li>{% endfor %}</ul>
+        {% else %}<p class="muted small">Aucun soin.</p>{% endif %}
+      </div>
+      <div>
+        <h3>Objet tenu</h3>
+        {% if bag %}
+        <ul class="kz-bag is-compact">
+          {% for h in bag %}
+          <li{% if h.id == me.held %} class="is-held"{% endif %} title="{{ h.text }}">
+            <img src="{{ h.icon }}" alt="" width="24" height="24">
+            <span><b>{{ h.name }}</b> <span class="kz-kind is-{{ h.kind }}">{% if h.kind == "bon" %}bon{% elif h.kind == "risque" %}double tranchant{% else %}piégé{% endif %}</span><span class="small muted kz-bag-text">{{ h.text }}</span></span>
             <form method="post" action="{% url 'cards:kaizo_hold' %}">{% csrf_token %}
-              {% if h.id == me.held %}<input type="hidden" name="held" value=""><button class="btn">Retirer</button>
-              {% else %}<input type="hidden" name="held" value="{{ h.id }}"><button class="btn">Tenir</button>{% endif %}
+              {% if h.id == me.held %}<input type="hidden" name="held" value=""><button class="btn btn-small kz-ghost">Retirer</button>
+              {% else %}<input type="hidden" name="held" value="{{ h.id }}"><button class="btn btn-small">Tenir</button>{% endif %}
             </form>
           </li>
-        {% endfor %}
-      </ul>
-    {% endif %}
-    {% if me.items %}
-      <h3>Objets en réserve</h3>
-      <ul class="kz-items">
-        {% for item in items %}
-          <li>
-            <span><img class="kz-item-icon" src="{{ item_icons|get:item.stat }}" alt="" width="28" height="28"> <b>{{ item.name }}</b> <span class="muted small">+{{ item.pct }} % {{ item.label }} (pour le {{ item.role }})</span></span>
-            <form method="post" action="{% url 'cards:kaizo_equip' %}" class="kz-inline">{% csrf_token %}
-              <input type="hidden" name="item" value="{{ forloop.counter0 }}">
-              <label class="sr-only" for="kz-equip-{{ forloop.counter0 }}">Équiper sur</label>
-              <select name="role" id="kz-equip-{{ forloop.counter0 }}">
-                {% for r in members %}<option value="{{ r }}"{% if r == item.role %} selected{% endif %}>{{ r }}</option>{% endfor %}
-              </select>
-              <button class="btn">Équiper</button>
-            </form>
-          </li>
-        {% endfor %}
-      </ul>
-      <p class="muted small">Un objet ne renforce que la stat de son type : un objet d'Attaque sert sur le Bot, un objet de PV sur le coach.</p>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="muted small">Aucun objet tenu.</p>{% endif %}
+      </div>
+    </div>
+    {% if items %}
+    <h3>Objets en réserve <span class="muted small">· un objet ne renforce que la stat de son poste</span></h3>
+    <ul class="kz-items is-compact">
+      {% for item in items %}
+      <li>
+        <img class="kz-item-icon" src="{{ item_icons|get:item.stat }}" alt="" width="24" height="24">
+        <span><b>{{ item.name }}</b> <span class="muted small">+{{ item.pct }} % {{ item.label }}</span></span>
+        <form method="post" action="{% url 'cards:kaizo_equip' %}">{% csrf_token %}
+          <input type="hidden" name="item" value="{{ forloop.counter0 }}"><input type="hidden" name="role" value="{{ item.role }}">
+          <button class="btn btn-small">Équiper ({{ item.role }})</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
     {% endif %}
   </section>
-
   {% if history %}
   <section class="panel kz-history">
     <details{% if record_year.0|add:record_year.1 <= 12 %} open{% endif %}>
@@ -333,6 +298,29 @@
   </section>
   {% endif %}
 
+    </div>
+  </div>
+{% endif %}
+</div>
+
+<aside>
+  {% if competition %}
+  <section class="panel kz-comp" aria-labelledby="kz-comp-title">
+    <h2 id="kz-comp-title">{{ competition.title }}</h2>
+    {% if competition.group %}
+    <h3>Ton groupe <span class="muted small">· 2 victoires pour sortir ({{ competition.group_wins }})</span></h3>
+    <ul class="kz-comp-group">{% for g in competition.group %}<li class="{% if g.result %}{% if g.won %}is-win{% else %}is-loss{% endif %}{% endif %}"><span>{{ g.name }}</span><b>{{ g.result|default:"à venir" }}</b></li>{% endfor %}</ul>
+    {% endif %}
+    {% if competition.upper %}
+    {% if competition.lower %}<h3>Tableau haut</h3>{% elif competition.group %}<h3>Phase finale</h3>{% endif %}
+    <div class="kz-bracket">{% for col in competition.upper %}{% include "cards/_kaizo_bracket_col.html" %}{% endfor %}</div>
+    {% endif %}
+    {% if competition.lower %}
+    <h3>Tableau bas</h3>
+    <div class="kz-bracket">{% for col in competition.lower %}{% include "cards/_kaizo_bracket_col.html" %}{% endfor %}</div>
+    {% endif %}
+  </section>
+  {% endif %}
   {% if standings %}
   <section class="panel">
     <h3>Classement de la saison régulière</h3>
@@ -340,10 +328,6 @@
   </section>
   {% endif %}
 
-{% endif %}
-</div>
-
-<aside>
   <section class="panel">
     <h2>Meilleurs scores</h2>
     {% if record %}<p class="muted small">Ton record : {{ record.score }} point{{ record.score|pluralize }} avec {{ record.team_name }} ({{ record.summary }}).</p>{% endif %}

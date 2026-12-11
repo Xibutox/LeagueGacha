@@ -1,0 +1,9 @@
+<div class="kz-bracket-col">
+  <span class="kz-bracket-round">{{ col.label }}</span>
+  {% for m in col.matches %}
+  <div class="kz-bm{% if m.mine %} is-mine{% endif %}{% if m.current %} is-current{% endif %}">
+    <span class="kz-bm-team{% if m.a.won %} is-won{% endif %}{% if m.a.me %} is-me{% endif %}" title="{{ m.a.name }}"><span>{{ m.a.short }}</span><b>{{ m.a.score }}</b></span>
+    <span class="kz-bm-team{% if m.b.won %} is-won{% endif %}{% if m.b.me %} is-me{% endif %}" title="{{ m.b.name }}"><span>{{ m.b.short }}</span><b>{{ m.b.score }}</b></span>
+  </div>
+  {% endfor %}
+</div>

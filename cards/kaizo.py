@@ -49,6 +49,8 @@ START_LEVEL = 5
 QUALIFY = {"First Stand": 1, "MSI": 2, "Worlds": 4}
 #: Combien de qualifiés par ligue (pour les adversaires des autres ligues).
 PER_LEAGUE = {"First Stand": 1, "MSI": 2, "Worlds": 3}
+#: La chance de trouver un objet (équipement, objet tenu ou soin) après un match.
+LOOT_CHANCE = 0.35
 #: Matchs de saison régulière par split : chaque adversaire une fois, puis
 #: des revanches tirées au sort jusqu'à ce nombre.
 REGULAR_MATCHES = 14
@@ -58,7 +60,7 @@ MONEY_BASE = {"regular": 300, "playoffs": 500, "intl": 800}
 #: un objet d'équipement ou un objet tenu (s'il en reste à trouver).
 LOOT_WEIGHTS = {"potion": 40, "item": 40, "held": 20}
 #: La version de l'état d'une partie (migrate() met à jour les anciennes).
-STATE_VERSION = 3
+STATE_VERSION = 4
 #: Le format des matchs : saison régulière et groupes des internationaux
 #: (les playoffs et la phase finale sont en Bo5). Tout en Bo5 : ~8 tours par
 #: match au lieu de ~5,6 en Bo3, sans changer l'équilibre (simulateur).
@@ -308,7 +310,8 @@ def make_state(pool: dict, team_id: int, seed: str, year: int) -> dict:
         "world": world, "team": str(team_id), "league": mine["league"],
         "me": {"members": members, "xp": R.xp_for(START_LEVEL), "money": 500, "items": [],
                "moves": [dict(m) for m in mine["moves"]], "type": mine["type"], "talent": mine["talent"],
-               "identity": mine["identity"], "learnset": mine["learnset"], "learned": 0, "offer": None,
+               "identity": mine["identity"], "learned": 0, "offer": None,
+               "learnset": R.schedule_by_matches(random.Random(f"learn:{seed}"), mine["learnset"]),
                "offers": [], "potions": {"potion": 2}, "trades": []},
         "version": STATE_VERSION, "patch": None,
         "stage": 0, "plan": [], "pos": 0, "standings": None, "bracket": None, "match": None, "result": None,
@@ -340,6 +343,12 @@ def migrate(state: dict) -> bool:
         level = team_level_of(state)
         me["learnset"] = R.roll_learnset(rng, int(level), me["moves"])
         me["learned"] = 0
+    learned = me.get("learned", 0)
+    if any("match" not in x for x in me["learnset"][learned:]):
+        # Version 4 : le joueur apprend au fil des matchs, plus au fil des niveaux.
+        me["learnset"] = me["learnset"][:learned] + R.schedule_by_matches(
+            rng, [{k: v for k, v in x.items() if k != "match"} for x in me["learnset"][learned:]],
+            len(state.get("history") or []))
     me.setdefault("offers", [])
     me.setdefault("potions", {"potion": 2})
     state.setdefault("patch", None)
@@ -529,7 +538,7 @@ def enter_stage(run: KaizoRun) -> None:
     elif kind == "playoffs":
         standings = regular_standings(state, rng)
         state["standings"] = standings
-        size = 6 if len(standings) >= 8 else 4
+        size = 6 if len(standings) >= 8 else 4 if len(standings) >= 4 else 2
         seeds = [row["team"] for row in standings[:size]]
         if state["team"] not in seeds:
             state["placements"][f"split{value}"] = standings.index(
@@ -537,8 +546,10 @@ def enter_stage(run: KaizoRun) -> None:
             state["result"] = {"kind": "skip", "text": f"{rank_text(state)} : pas de playoffs ce split."}
             state["bracket"] = None
             return
-        state["bracket"] = {"seeds": seeds, "round": 0, "alive": True}
-        plan_playoff_match(state, rng)
+        state["bracket"] = {"seeds": seeds, "round": 0, "alive": True,
+                            "matches": bracket_new(BRACKETS[size], seeds)}
+        level = LEVELS[tuple(stage)][0]
+        _plan_bracket_match(state, bracket_next(state, state["bracket"]["matches"], seeds, level, "playoffs", rng))
     elif kind == "intl":
         place = state["placements"].get(f"playoffs{YEAR[state['stage'] - 1][1]}")
         if not place or place > QUALIFY[value]:
@@ -597,6 +608,99 @@ DROP_TO = {"UQF": "LB1", "USF": "LB2", "UF": "LBF"}
 LOWER_NEXT = {"LB1": "LB2", "LB2": "LBF", "LBF": "GF"}
 #: La place finale selon le tour perdu (le bas de tableau élimine).
 OUT_PLACE = {"LB1": 5, "LB2": 4, "LBF": 3, "GF": 2}
+
+
+# --------------------------------------------------------------------- Tableaux
+#: Les tableaux complets, simulés match après match : (id, tour, source A,
+#: source B). Une source : ("s", tête de série), ("w", match) pour son
+#: vainqueur, ("l", match) pour son perdant. Les matchs sont dans l'ordre où
+#: ils se jouent.
+BRACKETS = {
+    6: [("UQF1", "UQF", ("s", 3), ("s", 6)), ("UQF2", "UQF", ("s", 4), ("s", 5)),
+        ("USF1", "USF", ("s", 1), ("w", "UQF2")), ("USF2", "USF", ("s", 2), ("w", "UQF1")),
+        ("LB1a", "LB1", ("l", "USF1"), ("l", "UQF1")), ("LB1b", "LB1", ("l", "USF2"), ("l", "UQF2")),
+        ("UF", "UF", ("w", "USF1"), ("w", "USF2")), ("LB2", "LB2", ("w", "LB1a"), ("w", "LB1b")),
+        ("LBF", "LBF", ("l", "UF"), ("w", "LB2")), ("GF", "GF", ("w", "UF"), ("w", "LBF"))],
+    4: [("USF1", "USF", ("s", 1), ("s", 4)), ("USF2", "USF", ("s", 2), ("s", 3)),
+        ("LB1", "LB1", ("l", "USF1"), ("l", "USF2")), ("UF", "UF", ("w", "USF1"), ("w", "USF2")),
+        ("LBF", "LBF", ("l", "UF"), ("w", "LB1")), ("GF", "GF", ("w", "UF"), ("w", "LBF"))],
+    2: [("GF", "GF", ("s", 1), ("s", 2))],
+}
+KNOCKOUTS = {
+    8: [("QF1", "QF", ("s", 1), ("s", 8)), ("QF2", "QF", ("s", 4), ("s", 5)),
+        ("QF3", "QF", ("s", 2), ("s", 7)), ("QF4", "QF", ("s", 3), ("s", 6)),
+        ("SF1", "SF", ("w", "QF1"), ("w", "QF2")), ("SF2", "SF", ("w", "QF3"), ("w", "QF4")),
+        ("F", "F", ("w", "SF1"), ("w", "SF2"))],
+    4: [("SF1", "SF", ("s", 1), ("s", 4)), ("SF2", "SF", ("s", 2), ("s", 3)), ("F", "F", ("w", "SF1"), ("w", "SF2"))],
+    2: [("F", "F", ("s", 1), ("s", 2))],
+}
+#: Les tours qui éliminent (le haut de tableau renvoie dans le bas).
+UPPER_CODES = {"UQF", "USF", "UF"}
+
+
+def bracket_new(spec: list, seeds: list[str]) -> list[dict]:
+    return [{"id": mid, "code": code, "src": [list(a), list(b)], "a": None, "b": None, "winner": None, "score": None}
+            for mid, code, a, b in spec]
+
+
+def _bracket_fill(matches: list[dict], seeds: list[str]) -> None:
+    by_id = {m["id"]: m for m in matches}
+    for m in matches:
+        for side, (kind, ref) in zip(("a", "b"), m["src"]):
+            if m[side]:
+                continue
+            if kind == "s":
+                m[side] = seeds[ref - 1]
+            else:
+                src = by_id[ref]
+                if src["winner"]:
+                    m[side] = src["winner"] if kind == "w" else (src["a"] if src["winner"] == src["b"] else src["b"])
+
+
+def _bracket_sim(state: dict, m: dict, level: float, phase: str, rng: random.Random) -> None:
+    """Un match sans le joueur, en Bo5 : le plus fort passe plus souvent."""
+    a_wins = rng.random() < win_prob(state, m["a"], m["b"], level, phase)
+    lost_games = rng.choices([0, 1, 2], weights=[35, 40, 25])[0]
+    m["winner"] = m["a"] if a_wins else m["b"]
+    m["score"] = [3, lost_games] if a_wins else [lost_games, 3]
+
+
+def bracket_next(state: dict, matches: list[dict], seeds: list[str], level: float, phase: str,
+                 rng: random.Random) -> dict | None:
+    """Simule le tableau jusqu'au prochain match du joueur ; None s'il n'en a
+    plus (le tableau est alors joué jusqu'au bout, pour le graphe)."""
+    me = state["team"]
+    while True:
+        _bracket_fill(matches, seeds)
+        ready = [m for m in matches if m["winner"] is None and m["a"] and m["b"]]
+        if not ready:
+            return None
+        mine = next((m for m in ready if me in (m["a"], m["b"])), None)
+        if mine:
+            return mine
+        _bracket_sim(state, ready[0], level, phase, rng)
+
+
+def _plan_bracket_match(state: dict, m: dict) -> None:
+    opp = m["b"] if m["a"] == state["team"] else m["a"]
+    state["plan"] = [{"opp": opp, "bo": 5, "round": m["code"], "final": m["code"] in ("GF", "F"),
+                      "bracket_id": m["id"]}]
+    state["pos"] = 0
+
+
+def _record_bracket_result(state: dict, matches: list[dict], won: bool, wins: list[int]) -> dict:
+    """Le résultat du joueur dans son match du tableau ; renvoie ce match."""
+    mid = state["plan"][0].get("bracket_id")
+    m = next(x for x in matches if x["id"] == mid)
+    me = state["team"]
+    opp = m["b"] if m["a"] == me else m["a"]
+    m["winner"] = me if won else opp
+    m["score"] = list(wins) if m["a"] == me else [wins[1], wins[0]]
+    return m
+
+
+def playoff_out_place(code: str, size: int) -> int:
+    return {"LB1": 5 if size == 6 else 4, "LB2": 4, "LBF": 3, "GF": 2}[code]
 
 
 def plan_playoff_match(state: dict, rng: random.Random) -> None:
@@ -838,7 +942,7 @@ def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
                 gained.append(evolved)
     # Les attaques apprises aux niveaux atteints (tirées au début de la partie).
     level = team_level_of(state)
-    offer = learn_moves(state, level)
+    offer = learn_moves(state, level, played=len(state["history"]) + 1)
     opp = state["world"]["teams"][match["opp"]]
     state["history"].append({"stage": state["stage"], "opp": match["opp"], "won": won, "wins": match["wins"],
                              "phase": phase, "points": points, "round": match.get("round") or "",
@@ -852,9 +956,11 @@ def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
 
 
 def loot(state: dict, rng: random.Random) -> tuple[dict | None, str | None, str | None]:
-    """Le butin d'un match, gagné ou perdu : un seul objet. (objet
-    d'équipement, objet tenu, potion) — deux des trois sont None."""
+    """Le butin d'un match, gagné ou perdu : au plus un objet, une fois sur
+    trois environ (objet d'équipement, objet tenu ou potion)."""
     me = state["me"]
+    if rng.random() >= LOOT_CHANCE:
+        return None, None, None
     bag = me.setdefault("bag", [])
     potions = me.setdefault("potions", {})
     weights = dict(LOOT_WEIGHTS)
@@ -877,13 +983,20 @@ def loot(state: dict, rng: random.Random) -> tuple[dict | None, str | None, str 
     return item, None, None
 
 
-def learn_moves(state: dict, level: float) -> dict | None:
-    """Les attaques des niveaux atteints rejoignent la file des propositions ;
-    la première est proposée tout de suite. Renvoie la nouvelle proposée."""
+def _due(entry: dict, level: float, played: int | None) -> bool:
+    if "match" in entry and played is not None:
+        return entry["match"] <= played
+    return entry["level"] <= level
+
+
+def learn_moves(state: dict, level: float, played: int | None = None) -> dict | None:
+    """Les attaques dues (au fil des matchs joués, ou des niveaux pour les
+    vieilles parties) rejoignent la file des propositions ; la première est
+    proposée tout de suite. Renvoie la nouvelle proposée."""
     me = state["me"]
     learnset = me.get("learnset") or []
     first_new = None
-    while me.get("learned", 0) < len(learnset) and learnset[me["learned"]]["level"] <= level:
+    while me.get("learned", 0) < len(learnset) and _due(learnset[me["learned"]], level, played):
         move = learnset[me["learned"]]["move"]
         me["learned"] = me.get("learned", 0) + 1
         if any(m["name"] == move["name"] for m in me["moves"]):
@@ -900,6 +1013,16 @@ def next_learn_level(state: dict) -> int | None:
     learnset = me.get("learnset") or []
     i = me.get("learned", 0)
     return learnset[i]["level"] if i < len(learnset) else None
+
+
+def next_learn_in(state: dict) -> int | None:
+    """Dans combien de matchs la prochaine attaque arrive."""
+    me = state["me"]
+    learnset = me.get("learnset") or []
+    i = me.get("learned", 0)
+    if i >= len(learnset) or "match" not in learnset[i]:
+        return None
+    return max(1, learnset[i]["match"] - len(state["history"]))
 
 
 def xp_progress(state: dict) -> dict:
@@ -926,6 +1049,27 @@ def advance_after_match(state: dict, won: bool, rng: random.Random) -> None:
         state["pos"] += 1
         if state["pos"] >= len(state["plan"]):
             state["stage_done"] = True
+    elif kind == "playoffs" and (state.get("bracket") or {}).get("matches"):
+        b = state["bracket"]
+        level = LEVELS[tuple(current_stage(state))][0]
+        m = _record_bracket_result(state, b["matches"], won, state["history"][-1]["wins"])
+        code = m["code"]
+        b.setdefault("path", []).append({"round": code, "opp": state["plan"][0]["opp"], "won": won})
+        b["round"] = len(b["path"])
+        nxt = bracket_next(state, b["matches"], b["seeds"], level, "playoffs", rng)
+        if won and code == "GF":
+            state["placements"][f"playoffs{value}"] = 1
+            state["stage_done"] = True
+            state["result"]["note"] = f"Champions du split {value} !"
+        elif not won and code not in UPPER_CODES:
+            state["placements"][f"playoffs{value}"] = playoff_out_place(code, len(b["seeds"]))
+            state["stage_done"] = True
+            state["result"]["note"] = (f"Battus en grande finale : 2e du split {value}." if code == "GF"
+                                       else f"Éliminés en {ROUND_LABELS[code]}.")
+        else:
+            if not won:
+                state["result"]["note"] = f"Défaite en {ROUND_LABELS[code]} : direction le tableau bas, encore une chance !"
+            _plan_bracket_match(state, nxt)
     elif kind == "playoffs":
         b = state["bracket"]
         opp = state["plan"][0]["opp"]
@@ -960,11 +1104,25 @@ def advance_after_match(state: dict, won: bool, rng: random.Random) -> None:
                 if ev["group_wins"] >= 2:
                     rounds = ["QF", "SF", "F"] if value == "Worlds" else ["SF", "F"]
                     ev["rounds"] = rounds
-                    plan_intl_knockout(state, rng)
+                    start_intl_knockout(state, rng)
                     state["result"]["note"] = f"Sortie de groupe ({ev['group_wins']} victoires) !"
                 else:
                     state["stage_done"] = True
                     state["result"]["note"] = f"Éliminés en phase de groupes ({ev['group_wins']} victoire(s))."
+        elif ev.get("matches"):
+            level = LEVELS[("intl", value)][1]
+            m = _record_bracket_result(state, ev["matches"], won, state["history"][-1]["wins"])
+            nxt = bracket_next(state, ev["matches"], ev["seeds"], level, "intl", rng)
+            if not won:
+                state["stage_done"] = True
+                state["result"]["note"] = f"Éliminés en {ROUND_LABELS[m['code']]} de {value}."
+            elif m["code"] == "F":
+                state["stage_done"] = True
+                state["placements"][value] = 1
+                state["result"]["note"] = f"Vainqueurs de {value} !"
+            else:
+                ev["round"] += 1
+                _plan_bracket_match(state, nxt)
         else:
             if not won:
                 state["stage_done"] = True
@@ -982,6 +1140,28 @@ ROUND_LABELS = {"QF": "quart de finale", "SF": "demi-finale", "F": "finale",
                 "UQF": "quart de finale", "USF": "demi-finale du haut de tableau", "UF": "finale du haut de tableau",
                 "LB1": "premier tour du tableau bas", "LB2": "deuxième tour du tableau bas",
                 "LBF": "finale du tableau bas", "GF": "grande finale"}
+
+
+def start_intl_knockout(state: dict, rng: random.Random) -> None:
+    """La phase finale d'un international : 8 équipes (Worlds) ou 4, têtes de
+    série selon la force ; les plus fortes du plateau ont plus de chances d'y être."""
+    ev = state["intl"]
+    size = 8 if ev["rounds"][0] == "QF" else 4
+    level = LEVELS[("intl", ev["event"])][1]
+    strength = {k: R.strength(quick_side(state, k, level), "intl") for k in ev["field"]}
+    pool = [k for k in ev["field"] if k != state["team"]]
+    picked = []
+    while pool and len(picked) < size - 1:
+        k = rng.choices(pool, weights=[math.exp(strength[x] * 2) for x in pool])[0]
+        picked.append(k)
+        pool.remove(k)
+    mine = R.strength(my_side(state), "intl")
+    seeds = sorted(picked + [state["team"]], key=lambda k: -(mine if k == state["team"] else strength[k]))
+    size = max(k for k in KNOCKOUTS if k <= len(seeds))
+    seeds = seeds[:size] if state["team"] in seeds[:size] else seeds[:size - 1] + [state["team"]]
+    ev["seeds"] = seeds
+    ev["matches"] = bracket_new(KNOCKOUTS[size], seeds)
+    _plan_bracket_match(state, bracket_next(state, ev["matches"], seeds, level, "intl", rng))
 
 
 def plan_intl_knockout(state: dict, rng: random.Random) -> None:

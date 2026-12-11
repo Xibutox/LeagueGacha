@@ -1,7 +1,7 @@
 {% load game %}
 {% comment %}Le tirage : ce qui a été tiré au sort pour cette partie, en premier sur tous les écrans.
 Les stats d'abord (avec l'identité de jeu déjà comptée), les noms des joueurs en petit.{% endcomment %}
-<section class="panel kz-draw" aria-labelledby="kz-draw-title">
+<section class="panel kz-draw{% if not history %} is-fresh{% endif %}" aria-labelledby="kz-draw-title">
   <div class="kz-draw-head">
     <h2 id="kz-draw-title">Ton tirage</h2>
     <p class="kz-draw-total"><span class="muted small">Total</span> <b>{{ sheet_total }}</b></p>
