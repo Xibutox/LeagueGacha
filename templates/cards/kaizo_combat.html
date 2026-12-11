@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Combat — Kaizo — LeagueGacha{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'css/kaizo-showdown.css' %}?v=5">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/kaizo-showdown.css' %}?v=10">{% endblock %}
 {% block content %}
 {% comment %}L'écran de combat, à la manière de Pokémon Showdown : la scène, les
 commandes dessous, le journal à côté, et un panneau d'infos (tes stats, le carnet
@@ -73,6 +73,7 @@ sur l'adversaire). Sur PC large, trois colonnes ; sur téléphone, tout s'empile
         <div class="sd-xp"><span id="kz-me-xptext"></span><span class="sd-xp-bar" role="progressbar" aria-label="Expérience" aria-valuemin="0" aria-valuemax="100" id="kz-me-xp"><span id="kz-me-xpfill"></span></span></div>
         <table class="sd-stats">
           <caption class="sr-only">Les stats de ton équipe en combat</caption>
+          <colgroup><col class="sd-col-avatar"><col><col class="sd-col-stat"><col class="sd-col-bar"><col class="sd-col-num"></colgroup>
           <tbody id="kz-me-sheet"></tbody>
           <tfoot><tr><th scope="row" colspan="3">Total</th><td class="sd-bar-cell"><span class="sd-bar is-total" id="kz-me-totalbar"></span></td><td class="num" id="kz-me-total"></td></tr></tfoot>
         </table>
@@ -105,19 +106,9 @@ sur l'adversaire). Sur PC large, trois colonnes ; sur téléphone, tout s'empile
     </aside>
   </div>
 
-  <details class="sd-typechart" id="kz-typechart-pop">
-    <summary aria-label="Table des types">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2.5l9 6.6-3.4 10.6H6.4L3 9.1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 7l4.6 3.4-1.8 5.4H9.2l-1.8-5.4z" fill="currentColor" opacity=".35"/></svg>
-      <span>Types</span>
-    </summary>
-    <figure class="sd-typechart-card">
-      <figcaption id="kz-typechart-title">Table des types <span>chaque type bat celui vers lequel il pointe (×2) et subit ×0,5 dans l'autre sens</span></figcaption>
-      <div id="kz-typechart"></div>
-      <p id="kz-typechart-sum"></p>
-    </figure>
-  </details>
+  {% include "cards/_kaizo_typechart.html" %}
 </div>
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=62" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=60" defer></script><script src="{% static 'js/kaizo.js' %}?v=65" defer></script>{% endblock %}

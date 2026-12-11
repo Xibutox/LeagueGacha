@@ -122,7 +122,7 @@
                    r.event ? el("span", { class: "sd-chip " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null];
       body.appendChild(el("tr", {}, [
         el("td", {}, [avatar(r)]),
-        el("td", { class: "sd-who" }, [el("span", { class: "sd-ign", text: r.ign }), el("span", { class: "sd-small sd-muted", text: r.role + " · N" + r.level })].concat(notes)),
+        el("td", {}, [el("div", { class: "sd-who" }, [el("span", { class: "sd-ign", text: r.ign, title: r.ign }), el("span", { class: "sd-small sd-muted", text: r.role + " · N" + r.level })].concat(notes))]),
         el("th", { scope: "row", title: r.stat, text: r.short }),
         el("td", { class: "sd-bar-cell" }, [bar]),
         el("td", { class: "num" }, [el("b", { text: String(r.value), style: "color:" + statColor(r.value / ref) }),
@@ -335,45 +335,9 @@
   }
 
   // ----------------------------------------------------------------- Table des types
-  // Un pentagone : un type à chaque coin, une flèche vers le type qu'il bat (×2).
+  // Le dessin est partagé avec le hub (kaizo-common.js).
   function renderTypeChart() {
-    var box = $("kz-typechart");
-    if (!box || !state.types) return;
-    var types = state.types, n = types.length, cx = 110, cy = 116, r = 74;
-    var pts = types.map(function (t, i) {
-      var a = -Math.PI / 2 + i * 2 * Math.PI / n;
-      return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-    });
-    var mine = state.me && state.me.type, theirs = state.opp && state.opp.type;
-    var root = svg("svg", { viewBox: "0 0 220 226", role: "img", "aria-labelledby": "kz-typechart-title" }, [
-      svg("defs", {}, [["kz-arrow", "#8892a6"], ["kz-arrow-good", "#52b788"], ["kz-arrow-bad", "#e5484d"]].map(function (m) {
-        return svg("marker", { id: m[0], viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto" },
-          [svg("path", { d: "M0,0 L10,5 L0,10 z", fill: m[1] })]);
-      }))]);
-    types.forEach(function (t, i) {
-      var a = pts[i], b = pts[(i + 1) % n];
-      var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.sqrt(dx * dx + dy * dy), pad = 22;
-      var hot = (t === mine && types[(i + 1) % n] === theirs) ? "is-good" : (t === theirs && types[(i + 1) % n] === mine) ? "is-bad" : "";
-      root.appendChild(svg("line", { x1: a[0] + dx / len * pad, y1: a[1] + dy / len * pad, x2: b[0] - dx / len * pad, y2: b[1] - dy / len * pad,
-        class: "kz-tc-edge " + hot, "marker-end": "url(#kz-arrow" + (hot === "is-good" ? "-good" : hot === "is-bad" ? "-bad" : "") + ")" }));
-    });
-    types.forEach(function (t, i) {
-      var g = svg("g", { class: "kz-tc-node" + (t === mine ? " is-me" : "") + (t === theirs ? " is-opp" : ""), "data-type": t });
-      g.appendChild(svg("circle", { cx: pts[i][0], cy: pts[i][1], r: "17" }));
-      var label = svg("text", { x: pts[i][0], y: pts[i][1] + (pts[i][1] < cy - 10 ? -23 : 31), "text-anchor": "middle" });
-      label.textContent = t;
-      g.appendChild(label);
-      var tag = svg("text", { x: pts[i][0], y: pts[i][1] + 4, "text-anchor": "middle", class: "kz-tc-tag" });
-      tag.textContent = t === mine && t === theirs ? "LES 2" : t === mine ? "TOI" : t === theirs ? "ADV" : "";
-      g.appendChild(tag);
-      root.appendChild(g);
-    });
-    box.textContent = "";
-    box.appendChild(root);
-    var eff = mine && theirs ? [typeMult(mine, theirs), typeMult(theirs, mine)] : null;
-    if (eff) {
-      $("kz-typechart-sum").textContent = "Tes attaques " + mine + " : ×" + fmt(eff[0]) + " · les siennes " + theirs + " : ×" + fmt(eff[1]) + ".";
-    }
+    if (window.KaizoTypeChart) window.KaizoTypeChart.render(state.me && state.me.type, state.opp && state.opp.type);
   }
   function typeMult(a, d) {
     var t = state.types, i = t.indexOf(a), j = t.indexOf(d), n = t.length;
@@ -418,8 +382,7 @@
       if (!changes.length) return who + " utilise " + line.move + "… mais ça n'a plus d'effet.";
       var whose = line.boost_target === line.who ? "" : " de " + target;
       return who + " utilise " + line.move + " : " + changes.map(function (s) {
-        var n = line.boost[s];
-        return (state.stat_short[s] || s) + whose + " " + (n > 0 ? "+" : "−") + Math.abs(n);
+        return (state.stat_short[s] || s) + whose + " " + multText(stageMult(line.boost[s]));
       }).join(", ") + ".";
     }
     var extra = [];
@@ -432,8 +395,7 @@
     if (line.recoil) txt += " " + who + " subit " + line.recoil + " PV de contrecoup.";
     if (line.recharge) txt += " " + who + " devra recharger.";
     if (drop.length) txt += " " + who + " : " + drop.map(function (s) {
-      var n = line.drop[s];
-      return (state.stat_short[s] || s) + " " + (n > 0 ? "+" : "−") + Math.abs(n);
+      return (state.stat_short[s] || s) + " " + multText(stageMult(line.drop[s]));
     }).join(", ") + ".";
     return txt;
   }
@@ -520,6 +482,13 @@
     while (log.children.length > 120) log.removeChild(log.firstChild);
     log.scrollTop = log.scrollHeight;
   }
+  // Sur grand écran, le journal a la hauteur de la scène et des commandes.
+  function syncLog() {
+    var main = document.querySelector(".sd-main"), log = $("kz-log");
+    if (!main || !log) return;
+    log.style.height = window.innerWidth >= 1000 ? main.offsetHeight + "px" : "";
+  }
+  window.addEventListener("resize", syncLog);
   function logHeading(text) { logAdd(el("h3", { class: "sd-log-turn", text: text })); }
   function setBusy(v) {
     busy = v;
@@ -553,6 +522,7 @@
           renderMoves();
           renderPanels();
           showHp(state.me.hp, state.me.max, state.opp.hp_pct);
+          syncLog();
           if (next.manche_over) {
             logAdd(el("p", { class: "sd-log-manche " + (next.manche_over === "me" ? "is-win" : "is-loss"),
                              text: next.manche_over === "me" ? "Manche gagnée !" : "Manche perdue." }));
@@ -565,6 +535,12 @@
   function finish(data) {
     var r = data.result || {};
     $("kz-moves").hidden = true;
+    Array.prototype.forEach.call(document.querySelectorAll(".sd-prompt, .sd-controls > .sd-label, .sd-keys"), function (n) { n.hidden = true; });
+    $("kz-bag").hidden = true;
+    if (r.kind === "match") {
+      logAdd(el("p", { class: "sd-log-manche " + (r.won ? "is-win" : "is-loss"),
+                       text: (r.won ? "Victoire " : "Défaite ") + (r.wins ? r.wins[0] + "–" + r.wins[1] : "") + " contre " + (r.opp || "") + "." }));
+    }
     $("kz-end").hidden = false;
     var text = (r.won ? "Victoire " : "Défaite ") + (r.wins ? r.wins[0] + "–" + r.wins[1] : "") + " contre " + (r.opp || "") + ".";
     if (r.points) text += " +" + r.points + " point" + (r.points > 1 ? "s" : "") + ".";
@@ -684,21 +660,24 @@
     }
   });
   renderSpeed();
-  // La table des types, repliée derrière son icône : Échap ou un clic ailleurs la referme.
-  var pop = $("kz-typechart-pop");
-  if (pop) {
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && pop.open) { pop.open = false; pop.querySelector("summary").focus(); } });
-    document.addEventListener("click", function (e) { if (pop.open && !pop.contains(e.target)) pop.open = false; });
-  }
 
   if (state.me) {
     logHeading("Bo" + state.bo + " contre " + state.opp.name);
+    // Après un rechargement : le dernier tour joué, pour garder le fil.
+    if (state.log && state.log.length && (state.turn > 1 || (state.wins[0] + state.wins[1]) > 0)) {
+      logHeading("Tour précédent");
+      state.log.forEach(function (line) {
+        logAdd(el("p", { class: (line.who === "me" ? "is-me" : "is-opp") + (line.event || line.inflict ? " is-effect" : "") }, [describe(line)]));
+      });
+    }
     renderTypeChart();
     renderPanels();
     renderStatic();
     showHp(state.me.hp, state.me.max, state.opp.hp_pct);
     renderMoves();
+    syncLog();
   } else {
     finish(state);
+    syncLog();
   }
 })();

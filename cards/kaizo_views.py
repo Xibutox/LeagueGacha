@@ -74,7 +74,7 @@ def kaizo_home(request):
         "in_mercato": state.get("mercato") is not None,
         "standings": [{**row, "name": state["world"]["teams"][row["team"]]["name"],
                        "mine": row["team"] == state["team"]} for row in (state.get("standings") or [])],
-        "level": round(kaizo.team_level_of(state)), "members": R.MEMBERS, "stat_labels": R.STAT_LABELS,
+        "level": kaizo.xp_progress(state)["level"], "members": R.MEMBERS, "stat_labels": R.STAT_LABELS,
         "trade_used": stage is not None and stage[1] in me["trades"],
         "round_label": kaizo.ROUND_LABELS.get((planned or {}).get("round"), ""),
         "items": [{**item, "label": R.STAT_LABELS[item["stat"]], "role": R.ROLE_OF[item["stat"]]} for item in me["items"]],
@@ -83,13 +83,18 @@ def kaizo_home(request):
     })
     held = kaizo.held_catalog()
     potions = kaizo.potion_catalog()
+    quick = _quick_equip(state)
     ctx.update({
         "held": held.get(me.get("held") or ""), "bag": [held[k] for k in me.get("bag", []) if k in held],
         "result_held": held.get((state.get("result") or {}).get("held") or ""),
         "result_potion": potions.get((state.get("result") or {}).get("potion") or ""),
         "potions": [{**potions[k], "count": n} for k, n in (me.get("potions") or {}).items() if k in potions],
         "xp": kaizo.xp_progress(state),
-        "quick_equip": _quick_equip(state),
+        "type_list": ",".join(R.TYPES), "tc_mine": me.get("type", ""),
+        "quick_equip": quick,
+        "reserve": [{**item, "index": i, "label": R.STAT_LABELS[item["stat"]], "role": R.ROLE_OF[item["stat"]]}
+                    for i, item in enumerate(me["items"])
+                    if kaizo.shop_open(state) and not (quick and quick["kind"] == "item" and quick["index"] == i)],
         "shop": [{**potions[k], "price": price, "owned": (me.get("potions") or {}).get(k, 0)}
                  for k, price in R.POTION_PRICES.items()] if kaizo.shop_open(state) else [],
         "bag_count": sum((me.get("potions") or {}).values()), "bag_max": R.POTION_BAG_MAX,
@@ -294,7 +299,7 @@ def battle_payload(run: KaizoRun) -> dict:
                "identity": R.identity_info(me.get("identity") or ""),
                "stages": (manche.get("stages") or [{}, {}])[0],
                "potions": me.get("potions") or {}, "potion_used": (manche.get("potion_used") or [False])[0],
-               "level": round(kaizo.team_level_of(state)), "hp": manche["hp"][0], "max": manche["max"][0],
+               "level": kaizo.xp_progress(state)["level"], "hp": manche["hp"][0], "max": manche["max"][0],
                "moves": me["moves"], "events": match["me_events"], "status": _status_of(manche, 0),
                "sheet": sheet, "held": me.get("held") or "", "lock": (manche.get("lock") or [None, None])[0],
                "recharging": bool((manche.get("recharge") or [False, False])[0]),
@@ -352,6 +357,7 @@ def kaizo_combat(request):
     if run is None or not run.state.get("match"):
         return redirect("cards:kaizo")
     return render(request, "cards/kaizo_combat.html", {"payload": battle_payload(run), "note_max": kaizo.NOTE_MAX,
+                                                       "type_list": ",".join(R.TYPES),
                                                        "run": run, "state": run.state})
 
 

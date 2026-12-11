@@ -36,7 +36,7 @@
   border: 1px solid color-mix(in srgb, var(--kz), #000 35%); box-shadow: inset 0 -2px 0 rgb(0 0 0 / .18); }
 .kz-result.is-win { border-left: 4px solid #52b788; }
 .kz-result.is-loss { border-left: 4px solid #e5484d; }
-.kz-rewards { margin: 8px 0; padding-left: 1.2em; }
+.kz-rewards { margin: 8px 0; padding-left: 0; list-style: none; display: grid; gap: 4px; }
 .kz-evo { color: var(--gold); font-weight: 700; }
 .kz-next-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .kz-next-head > div:nth-child(2) { flex: 1 1 220px; }
@@ -438,3 +438,58 @@
   background: var(--abyss); border: 1px solid var(--gold); }
 .kz-quick-equip p { margin: 0; flex: 1 1 260px; }
 .kz-quick-equip form { margin: 0; }
+
+/* --- Revue d'interface (décembre) --- */
+/* Badges de type : texte sombre sur les teintes claires (contraste AA). */
+.kz-type[data-type="Macro"], .kz-type[data-type="Mécanique"], .kz-type[data-type="Défensif"] { color: #0d1120; text-shadow: none; }
+.kz-type[data-type="Mental"], .kz-type[data-type="Agressif"] { background: color-mix(in srgb, var(--kz), #000 25%); }
+/* Hub : la barre d'en-tête ne double plus les boutons du bilan ou du prochain match sur PC. */
+@media (min-width: 701px) { .kz-hud .kz-hud-action { display: none; } .kz-hud { grid-template-columns: repeat(5, auto) minmax(140px, 1fr); } }
+.kz-grid > aside { position: sticky; top: 80px; }
+@media (max-width: 900px) { .kz-grid > aside { position: static; } }
+@media (max-width: 700px) {
+  .kz-hud { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; padding: 10px 12px; }
+  .kz-hud > div:nth-child(2) b { font-size: .9rem; }
+}
+/* Tirage : les badges ne poussent plus la valeur ; le nom passe à la ligne. */
+.kz-draw-stat { position: relative; }
+.kz-draw-badges { position: absolute; top: 6px; right: 6px; }
+.kz-draw-who { white-space: normal; }
+/* Objets en réserve à équiper depuis le bilan. */
+.kz-reserve { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.kz-reserve li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kz-reserve form { margin: 0 0 0 auto; }
+/* Wiki : sommaire collant. */
+.kz-wiki-toc { position: sticky; top: 60px; z-index: 5; padding: 8px 0; background: var(--abyss); overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; }
+.kz-wiki-section { scroll-margin-top: 110px; }
+/* Cibles tactiles d'au moins 44 px. */
+@media (pointer: coarse) {
+  .kz-runbar .btn, .kz-help summary { min-height: 44px; }
+  .kz-mark { width: 44px; height: 44px; }
+}
+
+/* La table des types : une icône fixe en haut à droite, qui se déplie. */
+.sd-typechart { position: fixed; top: 74px; right: 16px; z-index: 45; }
+.sd-typechart summary { display: flex; align-items: center; gap: 6px; padding: 6px 12px 6px 8px; list-style: none; cursor: pointer;
+  font: 700 12px/1 Verdana, sans-serif; color: #e7eaf5; background: linear-gradient(#2a3150, #1f2540); border: 1px solid #6c7aa0;
+  border-radius: 999px; box-shadow: 0 3px 10px rgba(0, 0, 0, .3); }
+.sd-typechart summary::-webkit-details-marker { display: none; }
+.sd-typechart summary svg { color: #f08a8a; }
+.sd-typechart summary:focus-visible { outline: 2px solid #2f6fd6; outline-offset: 2px; }
+.sd-typechart[open] summary { background: linear-gradient(#3d5c9e, #2c4680); border-color: #6c8fdf; }
+.sd-typechart-card { position: absolute; top: calc(100% + 8px); right: 0; width: 300px; margin: 0; padding: 10px 12px; color: #e7eaf5;
+  background: #232842; border: 1px solid #3d4468; border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+.sd-typechart-card figcaption { font-weight: 700; font-size: 13px; }
+.sd-typechart-card figcaption span { display: block; font-weight: 400; font-size: 11px; color: #a5acc8; }
+.sd-typechart-card p { margin: 4px 0 0; font-size: 12px; }
+.sd-typechart-card { font: 13px/1.4 Verdana, "DejaVu Sans", sans-serif; }
+@media (max-width: 860px) {
+  .sd-typechart { top: 64px; right: 8px; }
+  .sd-typechart summary { width: 44px; height: 44px; justify-content: center; padding: 0; }
+  .sd-typechart summary span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .sd-typechart-card { width: min(300px, calc(100vw - 16px)); }
+}
+@media (pointer: coarse) { .sd-typechart summary { min-height: 44px; } }
+/* Le bouton fixe des types ne recouvre pas les boutons de la partie. */
+@media (min-width: 861px) { .kz-head-run { padding-right: 112px; } }
+@media (max-width: 860px) { .kz-head-run { padding-right: 56px; } }

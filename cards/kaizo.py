@@ -58,7 +58,7 @@ MONEY_BASE = {"regular": 300, "playoffs": 500, "intl": 800}
 #: un objet d'équipement ou un objet tenu (s'il en reste à trouver).
 LOOT_WEIGHTS = {"potion": 40, "item": 40, "held": 20}
 #: La version de l'état d'une partie (migrate() met à jour les anciennes).
-STATE_VERSION = 2
+STATE_VERSION = 3
 #: Le format des matchs : saison régulière et groupes des internationaux
 #: (les playoffs et la phase finale sont en Bo5). Tout en Bo5 : ~8 tours par
 #: match au lieu de ~5,6 en Bo3, sans changer l'équilibre (simulateur).
@@ -343,8 +343,24 @@ def migrate(state: dict) -> bool:
     me.setdefault("offers", [])
     me.setdefault("potions", {"potion": 2})
     state.setdefault("patch", None)
+    for move in _all_moves(state):  # les textes de stats passent en multiplicateurs (version 3)
+        if move.get("boost"):
+            move["boost_text"] = R.boost_text(move["boost"])
+        if move.get("drop"):
+            move["drop_text"] = R.drop_text(move["drop"])
     state["version"] = STATE_VERSION
     return True
+
+
+def _all_moves(state: dict):
+    """Toutes les attaques d'une partie : les nôtres, celles à apprendre, celles des adversaires."""
+    me = state["me"]
+    yield from me.get("moves", [])
+    yield from (o for o in [me.get("offer"), *me.get("offers", [])] if o)
+    yield from (x["move"] for x in me.get("learnset", []))
+    for team in state["world"]["teams"].values():
+        yield from team.get("moves", [])
+        yield from (x["move"] for x in team.get("learnset", []))
 
 
 def new_run(user, team_id: int, seed: str | None = None) -> KaizoRun:

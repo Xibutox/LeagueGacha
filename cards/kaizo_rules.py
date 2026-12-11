@@ -373,14 +373,20 @@ DROP_POWER_MIN = 90
 DROP_ACC = 10
 
 
+def mult_text(n: int) -> str:
+    """Un changement de n crans en multiplicateur, comme sur Showdown : +1 → ×1,5, −1 → ×0,67."""
+    x = stage_mult(n)
+    return "×" + f"{round(x, 2):g}".replace(".", ",")
+
+
 def drop_text(drop: dict) -> str:
-    return "puis " + ", ".join(f"−{abs(n)} {STAT_SHORT[s]}" for s, n in drop.items())
+    return "puis " + ", ".join(f"{STAT_SHORT[s]} {mult_text(n)}" for s, n in drop.items())
 
 
 def boost_text(boost: dict) -> str:
-    """« +2 Attaque » ou « −1 Vitesse adverse »."""
+    """« Atq ×2 » ou « Vit ×0,67 adverse »."""
     whose = "" if boost["target"] == "self" else " adverse"
-    parts = [f"{'+' if n > 0 else '−'}{abs(n)} {STAT_SHORT[s]}" for s, n in boost["stats"].items()]
+    parts = [f"{STAT_SHORT[s]} {mult_text(n)}" for s, n in boost["stats"].items()]
     return ", ".join(parts) + whose
 
 

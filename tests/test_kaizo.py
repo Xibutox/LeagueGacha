@@ -515,7 +515,7 @@ def test_patches_buff_one_or_two_roles_for_everybody(pool):
 def test_boost_moves_change_stages_and_stages_change_stats():
     assert R.stage_mult(2) == 2 and R.stage_mult(-2) == 0.5 and R.stage_mult(1) == 1.5
     swords = R.make_boost(random.Random(1), ("Rage de vaincre", "Agressif", "self", {"atk": 2}))
-    assert swords["cat"] == "statut" and swords["acc"] == 100 and swords["boost_text"] == "+2 Atq"
+    assert swords["cat"] == "statut" and swords["acc"] == 100 and swords["boost_text"] == "Atq ×2"
     me, opp = _side(moves=[swords]), _side()
     manche = R.new_manche(me, opp, "regular")
     log = R.play_turn(random.Random(2), manche, me, opp, 0, "regular")
@@ -998,3 +998,18 @@ def test_running_games_get_the_imported_coach_and_photos(db, pool):
     assert kaizo.refresh_pool(state)
     assert state["pool"]["coaches"]["t999"]["ign"] == "Dylan Falco"
     assert not kaizo.refresh_pool(state)  # une fois par jour
+
+
+def test_stat_changes_read_as_multipliers():
+    assert R.mult_text(1) == "×1,5" and R.mult_text(2) == "×2" and R.mult_text(-1) == "×0,67" and R.mult_text(-2) == "×0,5"
+    assert R.drop_text({"def": -1, "spd": -1}) == "puis Déf ×0,67, Déf Spé ×0,67"
+    assert R.boost_text({"target": "opp", "stats": {"spe": -1}}) == "Vit ×0,67 adverse"
+
+
+def test_running_games_get_the_new_move_texts(pool):
+    state = kaizo.make_state(pool, next(iter(pool["teams"])), "textes", 2026)
+    state["me"]["moves"][1] = {"name": "X", "type": "Macro", "cat": "physique", "power": 120, "acc": 100,
+                               "drop": {"atk": -2}, "drop_text": "puis −2 Atq"}
+    state["version"] = 2
+    assert kaizo.migrate(state)
+    assert state["me"]["moves"][1]["drop_text"] == "puis Atq ×0,5"

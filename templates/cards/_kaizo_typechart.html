@@ -1,0 +1,13 @@
+{% comment %}La table des types, repliée derrière une icône fixe en haut à droite (hub et combat).
+Le dessin est fait par kaizo-common.js ; data-mine / data-theirs : les types à mettre en avant.{% endcomment %}
+<details class="sd-typechart" id="kz-typechart-pop" data-kz-typechart data-types="{{ type_list|default:'' }}" data-mine="{{ tc_mine|default:'' }}" data-theirs="{{ tc_theirs|default:'' }}">
+    <summary aria-label="Table des types">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 2.5l9 6.6-3.4 10.6H6.4L3 9.1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 7l4.6 3.4-1.8 5.4H9.2l-1.8-5.4z" fill="currentColor" opacity=".35"/></svg>
+      <span>Types</span>
+    </summary>
+    <figure class="sd-typechart-card">
+      <figcaption id="kz-typechart-title">Table des types <span>chaque type bat celui vers lequel il pointe (×2) et subit ×0,5 dans l'autre sens</span></figcaption>
+      <div id="kz-typechart"></div>
+      <p id="kz-typechart-sum"></p>
+    </figure>
+</details>
