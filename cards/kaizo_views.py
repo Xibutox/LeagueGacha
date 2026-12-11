@@ -59,9 +59,11 @@ def kaizo_home(request):
     planned = kaizo.next_match(state)
     opp = state["world"]["teams"][planned["opp"]] if planned else None
     me = state["me"]
+    sheet = kaizo.team_sheet(state)
     ctx.update({
         "run": run, "state": state, "stage": kaizo.stage_label(stage) if stage else "Fin de l'année",
-        "sheet": kaizo.team_sheet(state), "me": me, "talent": R.TALENTS.get(me["talent"], {}), "planned": planned,
+        "sheet": sheet, "sheet_total": sum(m["value"] for m in sheet), "identity_pct": R.IDENTITY_PCT,
+        "me": me, "talent": R.TALENTS.get(me["talent"], {}), "planned": planned,
         "identity": R.identity_info(me.get("identity") or ""), "patch": state.get("patch"),
         "patch_text": R.patch_text(state.get("patch")), "next_learn": kaizo.next_learn_level(state),
         "offers_waiting": len(me.get("offers") or []),

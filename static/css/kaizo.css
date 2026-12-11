@@ -331,3 +331,58 @@
 .kz-wiki-items li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px; background: var(--abyss); border: 1px solid var(--steel); }
 .kz-wiki-items img { border: 1px solid #c8aa6e; }
 .kz-wiki-items p { margin: 2px 0 0; font-size: .85rem; color: var(--muted); }
+
+/* Le tirage : les stats tirées au sort, en premier sur tous les écrans */
+.kz-draw-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.kz-draw-head h2 { margin: 0; }
+.kz-draw-total { margin: 0; display: flex; align-items: baseline; gap: 6px; }
+.kz-draw-total b { font: 700 1.5rem/1 var(--display); color: var(--gold); font-variant-numeric: tabular-nums; }
+.kz-draw-stats { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.kz-draw-stat { display: grid; gap: 4px; padding: 10px 12px; background: var(--abyss); border: 1px solid var(--steel); border-left-width: 3px; }
+.kz-draw-stat.is-up { border-left-color: #7be0a1; }
+.kz-draw-stat.is-down { border-left-color: #e0606c; }
+.kz-draw-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font: 600 .9rem/1.2 var(--display); }
+.kz-draw-value { font: 700 2.1rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.kz-nature { padding: 1px 6px; border-radius: 3px; font: 700 .72rem/1.4 var(--display); white-space: nowrap; }
+.kz-nature.is-up { color: #10131c; background: #7be0a1; }
+.kz-nature.is-down { color: #fff; background: #c92a3a; }
+.kz-draw-bar { position: relative; display: block; height: 6px; background: var(--rift-2, #1c2238); overflow: hidden; }
+.kz-draw-fill { position: absolute; inset: 0 auto 0 0; background: var(--hextech); }
+.kz-draw-pot { position: absolute; top: 0; bottom: 0; background: rgba(200, 170, 110, .45); }
+.kz-draw-who { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kz-draw-who img { flex: none; opacity: .7; }
+.kz-draw-traits { display: grid; gap: 6px; margin: 0 0 10px; }
+.kz-draw-traits div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.kz-draw-traits dt { color: var(--muted); font-size: .85rem; }
+.kz-draw-traits dd { margin: 0; }
+.kz-draw-moves { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+.kz-draw-moves li { min-width: 0; }
+@media (max-width: 700px) {
+  .kz-draw-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kz-draw-stat { padding: 8px 10px; }
+  .kz-draw-value { font-size: 1.8rem; }
+  .kz-draw-traits div { grid-template-columns: 1fr; gap: 2px; }
+  .kz-draw-moves { grid-template-columns: 1fr; }
+}
+.kz-draw-short { display: none; text-decoration: none; }
+@media (max-width: 700px) {
+  /* Sur téléphone, les six stats tiennent sur deux lignes, sous un en-tête resserré. */
+  .kz-head-run { gap: 8px; align-items: center; }
+  .kz-head-run h1 { font-size: 1.6rem; margin: 0; }
+  .kz-head-run .kz-runbar { margin-left: 0; }
+  .kz-draw-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
+  .kz-draw-stat { padding: 7px 8px; gap: 3px; }
+  .kz-draw-long { display: none; }
+  .kz-draw-short { display: inline; }
+  .kz-draw-label { flex-wrap: wrap; gap: 2px 4px; }
+  .kz-draw-value { font-size: 1.6rem; }
+  .kz-nature { padding: 0 4px; font-size: .68rem; }
+  .kz-draw-head h2 { font-size: 1.25rem; }
+}
+@media (max-width: 600px) {
+  /* Partie en cours : l'onglet dit déjà « Kaizo », on garde une seule ligne de boutons. */
+  .kz-head-run h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .kz-head-run .kz-runbar { flex-wrap: nowrap; }
+  .kz-head-run .kz-runbar .btn { padding: 6px 12px; font-size: .82rem; }
+  .kz-long { display: none; }
+}

@@ -1,0 +1,38 @@
+{% load game %}
+{% comment %}Le tirage : ce qui a été tiré au sort pour cette partie, en premier sur tous les écrans.
+Les stats d'abord (avec l'identité de jeu déjà comptée), les noms des joueurs en petit.{% endcomment %}
+<section class="panel kz-draw" aria-labelledby="kz-draw-title">
+  <div class="kz-draw-head">
+    <h2 id="kz-draw-title">Ton tirage</h2>
+    <p class="kz-draw-total"><span class="muted small">Total</span> <b>{{ sheet_total }}</b></p>
+  </div>
+  <ol class="kz-draw-stats">
+    {% for m in sheet %}
+    <li class="kz-draw-stat{% if m.nature == '+' %} is-up{% elif m.nature == '-' %} is-down{% endif %}">
+      <div class="kz-draw-label">
+        <span class="kz-draw-long">{{ m.stat_label }}</span><abbr class="kz-draw-short" title="{{ m.stat_label }}">{{ m.stat_short }}</abbr>
+        {% if m.nature == '+' %}<span class="kz-nature is-up" title="Identité de jeu : +{{ identity_pct }} %">+{{ identity_pct }} %</span>
+        {% elif m.nature == '-' %}<span class="kz-nature is-down" title="Identité de jeu : −{{ identity_pct }} %">−{{ identity_pct }} %</span>{% endif %}
+      </div>
+      <b class="kz-draw-value">{{ m.value }}</b>
+      <span class="kz-draw-bar" aria-hidden="true">
+        <span class="kz-draw-pot" style="left: {{ m.bar.pot_left|stringformat:'s' }}%; width: {{ m.bar.pot_width|stringformat:'s' }}%"></span>
+        <span class="kz-draw-fill" style="width: {{ m.bar.value|stringformat:'s' }}%"></span>
+      </span>
+      <span class="kz-draw-pot-text small muted" title="Estimation en fin d'année"><span class="kz-draw-long">fin d'année </span>≈ {{ m.potential.0 }}–{{ m.potential.1 }}</span>
+      <span class="kz-draw-who small muted"><img src="{{ role_icons|get:m.role }}" alt="" width="14" height="14"><span class="kz-draw-long">{{ m.role }} · </span>{{ m.ign }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+  <dl class="kz-draw-traits">
+    <div><dt>Type</dt><dd><span class="kz-type" data-type="{{ me.type }}">{{ me.type }}</span></dd></div>
+    <div><dt>Identité de jeu</dt><dd><b>{{ identity.name }}</b> <span class="small muted">{{ identity.text }}</span></dd></div>
+    <div><dt>Talent</dt><dd><b>{{ talent.name }}</b> <span class="small muted">{{ talent.text }}</span></dd></div>
+  </dl>
+  <ul class="kz-draw-moves" aria-label="Attaques">
+    {% for m in me.moves %}
+    <li><span class="kz-type" data-type="{{ m.type }}">{{ m.type }}</span> <b>{{ m.name }}</b>
+      <span class="small muted">{% if m.cat == "statut" %}{{ m.boost_text }}{% else %}{{ m.power }} · {{ m.acc }} %{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+</section>

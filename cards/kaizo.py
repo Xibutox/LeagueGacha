@@ -1091,6 +1091,7 @@ def potential_range(base: float, growth: float, noise: float, role: str) -> list
 
 def team_sheet(state: dict) -> list[dict]:
     me = state["me"]
+    identity = R.identity_info(me.get("identity") or "")
     out = []
     for role in R.MEMBERS:
         m = me["members"][role]
@@ -1100,11 +1101,20 @@ def team_sheet(state: dict) -> list[dict]:
         value = R.stat_value(stat, info["base"], level)
         if m.get("item") and m["item"]["stat"] == stat:
             value = value * (1 + m["item"]["pct"] / 100)
+        # L'identité de jeu compte dans la valeur affichée : c'est la stat réelle.
+        nature = "+" if stat == identity["up"] else "-" if stat == identity["down"] else ""
+        value *= 1 + (R.IDENTITY_PCT / 100 if nature == "+" else -R.IDENTITY_PCT / 100 if nature == "-" else 0)
         value = int(R.cap_stat(value))
+        pot = potential_range(info["base"], m["growth"], m.get("potential", 1.0), role)
         out.append({"role": role, "stat": stat, "stat_label": R.STAT_LABELS[stat], "ign": info["ign"],
                     "team": info.get("team", ""), "photo": info.get("photo", ""), "level": level,
-                    "value": value, "growth": m["growth"], "item": m.get("item"),
-                    "potential": potential_range(info["base"], m["growth"], m.get("potential", 1.0), role),
+                    "value": value, "nature": nature, "stat_short": R.STAT_SHORT[stat],
+                    "growth": m["growth"], "item": m.get("item"),
+                    "potential": pot,
+                    # Barres sur l'échelle 0–255 : la valeur et la fourchette de fin d'année.
+                    "bar": {"value": round(100 * value / R.STAT_CAP, 1),
+                            "pot_left": round(100 * pot[0] / R.STAT_CAP, 1),
+                            "pot_width": round(100 * max(1, min(pot[1], R.STAT_CAP) - pot[0]) / R.STAT_CAP, 1)},
                     "evolutions": m["evolutions"], "wins": m["wins"], "threshold": m["threshold"],
                     "origin": info.get("origin", "")})
     return out

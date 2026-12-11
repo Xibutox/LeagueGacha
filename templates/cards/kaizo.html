@@ -2,11 +2,11 @@
 {% load static game %}
 {% block title %}Kaizo — LeagueGacha{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="page-head{% if run %} kz-head-run{% endif %}">
   <div>
     <h1>Kaizo</h1>
-    <p>Une année d'esport avec une équipe dont tout est tiré au sort : joueurs, coach, type, talent, attaques.
-      Combats à la Pokémon, trois splits, trois internationaux. Relance autant que tu veux.</p>
+    {% if not run %}<p>Une année d'esport avec une équipe dont tout est tiré au sort : joueurs, coach, type, talent, attaques.
+      Combats à la Pokémon, trois splits, trois internationaux. Relance autant que tu veux.</p>{% endif %}
   </div>
   {% if run %}{% include "cards/_kaizo_runbar.html" %}{% endif %}
 </div>
@@ -42,6 +42,8 @@
   </section>
 
 {% else %}
+  {% include "cards/_kaizo_draw.html" %}
+
   <section class="kz-hud">
     <div><span class="muted small">Équipe</span><b>{{ run.team_name }}</b><span class="muted small">{{ state.league }}</span></div>
     <div><span class="muted small">Étape</span><b>{{ stage }}</b></div>
@@ -167,30 +169,27 @@
 
   <section class="panel">
     <h2>Ton équipe</h2>
-    <dl class="kz-traits">
-      <div><dt>Type</dt><dd><span class="kz-type" data-type="{{ me.type }}">{{ me.type }}</span></dd></div>
-      <div><dt>Talent</dt><dd><b>{{ talent.name }}</b> <span class="muted small">{{ talent.text }}</span></dd></div>
-      <div><dt>Identité de jeu</dt><dd><b>{{ identity.name }}</b> <span class="muted small">{{ identity.text }}</span></dd></div>
-      {% if patch %}<div><dt>{{ patch.name }}</dt><dd>{{ patch_text }} <span class="muted small">pour toutes les équipes</span></dd></div>{% endif %}
-    </dl>
+    {% if patch %}<dl class="kz-traits">
+      <div><dt>{{ patch.name }}</dt><dd>{{ patch_text }} <span class="muted small">pour toutes les équipes</span></dd></div>
+    </dl>{% endif %}
     <div class="kz-scroll" tabindex="0" role="region" aria-label="Feuille d'équipe">
     <table class="kz-sheet">
-      <thead><tr><th scope="col">Poste</th><th scope="col">Membre</th><th scope="col">Stat</th><th scope="col" class="num">Niv.</th>
-        <th scope="col" class="num">Valeur</th><th scope="col">Potentiel</th><th scope="col">Objet</th></tr></thead>
+      <thead><tr><th scope="col">Stat</th><th scope="col" class="num">Valeur</th><th scope="col" class="num">Niv.</th>
+        <th scope="col">Potentiel</th><th scope="col">Objet</th><th scope="col">Joueur</th></tr></thead>
       <tbody>
       {% for m in sheet %}
         <tr>
-          <td><span class="kz-role"><img src="{{ role_icons|get:m.role }}" alt="" width="16" height="16">{{ m.role }}</span></td>
-          <th scope="row">{{ m.ign }} <span class="muted small">{{ m.team }}</span>
+          <th scope="row">{{ m.stat_label }}{% if m.nature == '+' %} <span class="kz-nature is-up">+{{ identity_pct }} %</span>{% elif m.nature == '-' %} <span class="kz-nature is-down">−{{ identity_pct }} %</span>{% endif %}</th>
+          <td class="num"><b>{{ m.value }}</b></td>
+          <td class="num">{{ m.level }}</td>
+          <td class="muted">{{ m.potential.0 }}–{{ m.potential.1 }}</td>
+          <td>{% if m.item %}<img class="kz-item-icon" src="{{ item_icons|get:m.item.stat }}" alt="" width="22" height="22"> {{ m.item.name }} <span class="muted small">+{{ m.item.pct }} %{% if m.item.stat != m.stat %} (sans effet ici){% endif %}</span>{% endif %}</td>
+          <td class="small"><span class="kz-role"><img src="{{ role_icons|get:m.role }}" alt="" width="14" height="14">{{ m.role }}</span>
+            <span class="muted">{{ m.ign }}{% if m.team %} · {{ m.team }}{% endif %}</span>
             {% if m.evolutions %}<span class="kz-evo-hint">
               <span>Évolue à {{ m.threshold }} victoire{{ m.threshold|pluralize }} : {{ m.wins }}/{{ m.threshold }}{% if m.evolutions > 1 %} · {{ m.evolutions }} évolutions possibles{% endif %}</span>
               <span class="kz-evo-bar" role="progressbar" aria-label="Victoires avant l'évolution de {{ m.ign }}" aria-valuemin="0" aria-valuemax="{{ m.threshold }}" aria-valuenow="{{ m.wins }}"><span style="width: {% widthratio m.wins m.threshold 100 %}%"></span></span>
-            </span>{% endif %}</th>
-          <td>{{ m.stat_label }}</td>
-          <td class="num">{{ m.level }}</td>
-          <td class="num"><b>{{ m.value }}</b></td>
-          <td class="muted">{{ m.potential.0 }}–{{ m.potential.1 }}</td>
-          <td>{% if m.item %}<img class="kz-item-icon" src="{{ item_icons|get:m.item.stat }}" alt="" width="22" height="22"> {{ m.item.name }} <span class="muted small">+{{ m.item.pct }} %{% if m.item.stat != m.stat %} (sans effet ici){% endif %}</span>{% endif %}</td>
+            </span>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

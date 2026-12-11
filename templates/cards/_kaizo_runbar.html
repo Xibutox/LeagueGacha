@@ -1,8 +1,8 @@
 {# Relancer ou terminer la partie : toujours en haut à droite, en rouge, avec une confirmation. #}
 <div class="kz-runbar" role="group" aria-label="Partie en cours">
   <a class="btn btn-small" href="{% url 'cards:kaizo_wiki' %}" target="_blank" rel="noopener">Wiki</a>
-  <button type="button" class="btn btn-small kz-red" data-kz-confirm="kz-confirm-reset">Relancer l'année</button>
-  <button type="button" class="btn btn-small kz-red" data-kz-confirm="kz-confirm-end">Terminer la partie</button>
+  <button type="button" class="btn btn-small kz-red" data-kz-confirm="kz-confirm-reset">Relancer<span class="kz-long"> l'année</span></button>
+  <button type="button" class="btn btn-small kz-red" data-kz-confirm="kz-confirm-end">Terminer<span class="kz-long"> la partie</span></button>
 </div>
 <dialog class="kz-confirm" id="kz-confirm-reset" aria-labelledby="kz-confirm-reset-title">
   <form method="post" action="{% url 'cards:kaizo_reset' %}">{% csrf_token %}

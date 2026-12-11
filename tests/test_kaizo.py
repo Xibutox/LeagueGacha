@@ -633,3 +633,22 @@ def test_an_empty_mercato_does_not_block_the_year(client, django_user_model, poo
     KaizoRun.objects.create(user=user, team_name="X", seed="mercato-vide", state=state)
     page = client.get("/kaizo/").content.decode()
     assert "Split suivant" in page and "Aucun agent libre" in page
+
+
+def test_the_draw_comes_first_on_the_hub(client, django_user_model, pool):
+    """Après une relance, la première chose affichée est le tirage : les stats
+    (identité de jeu comprise), puis type, identité et talent ; les noms en petit."""
+    user = django_user_model.objects.create_user("tirage", password="x")
+    client.force_login(user)
+    team = next(iter(pool["teams"]))
+    state = kaizo.make_state(pool, team, "tirage", 2026)
+    state["me"]["identity"] = "agressive"
+    KaizoRun.objects.create(user=user, team_name="X", seed="tirage", state=state)
+    page = client.get("/kaizo/").content.decode()
+    assert page.index("Ton tirage") < page.index("kz-hud") < page.index("Ton équipe")
+    sheet = kaizo.team_sheet(state)
+    assert [m["stat"] for m in sheet] == ["hp", "atk", "def", "spa", "spd", "spe"]
+    atk = next(m for m in sheet if m["stat"] == "atk")
+    defense = next(m for m in sheet if m["stat"] == "def")
+    assert atk["nature"] == "+" and defense["nature"] == "-"
+    assert f"<b>{sum(m['value'] for m in sheet)}</b>" in page
