@@ -5,11 +5,14 @@
     {% if m.cat == "physique" %}<span class="kz-cat" title="Physique"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect width="20" height="20" rx="4" fill="#c92a2a"/><polygon points="10,2 12,7.5 18,7 13.5,11 16,17 10,13.5 4,17 6.5,11 2,7 8,7.5" fill="#ffb347"/></svg><span class="sr-only">Physique</span></span>
     {% elif m.cat == "statut" %}<span class="kz-cat" title="Statut"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect width="20" height="20" rx="4" fill="#7d8597"/><path d="M5 13l5-6 5 6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Statut</span></span>
     {% else %}<span class="kz-cat" title="Spéciale"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect width="20" height="20" rx="4" fill="#3b5bdb"/><circle cx="10" cy="10" r="6.5" fill="none" stroke="#c5d4ff" stroke-width="1.6"/><circle cx="10" cy="10" r="3.2" fill="none" stroke="#fff" stroke-width="1.6"/><circle cx="10" cy="10" r="1.1" fill="#fff"/></svg><span class="sr-only">Spéciale</span></span>{% endif %}
-    {% if m.terrain %}<span class="kz-boost-text">{{ m.terrain_text }}</span>
+    {% if m.protect %}<span class="kz-boost-text">{{ m.protect_text }}</span>
+    {% elif m.terrain %}<span class="kz-boost-text">{{ m.terrain_text }}</span>
     {% elif m.cat == "statut" %}<span class="kz-boost-text">{{ m.boost_text }}</span>{% if m.boost.target != "self" %}<span>· Précision {{ m.acc }} %</span>{% endif %}
     {% else %}<span>Puissance {{ m.power }}</span>{% if m.type == team_type %}<span class="kz-stab" title="Même type que l'équipe : dégâts {{ stab_label|default:'×1.5' }}">{{ stab_label|default:"×1.5" }}</span>{% endif %}
     <span>· Précision {{ m.acc }} %</span>{% endif %}
   </span>
   {% if m.effect %}<span class="kz-effect" data-effect="{{ m.effect }}">{{ m.effect_name }} {{ m.chance }} %</span>{% endif %}
   {% if m.drop %}<span class="kz-drop" title="Après l'attaque, ton équipe perd ces crans de stats.">{{ m.drop_text }}</span>{% endif %}
+  {% if m.recoil %}<span class="kz-drop" title="Ton équipe perd cette part des dégâts qu'elle inflige.">{{ m.recoil_text }}</span>{% endif %}
+  {% if m.recharge %}<span class="kz-drop" title="Après avoir touché, ton équipe passe le tour suivant.">{{ m.recharge_text }}</span>{% endif %}
 </div>

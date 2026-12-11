@@ -71,6 +71,11 @@
   <h2>Attaques</h2>
   <p>Leur puissance (10 à 150, surtout basse) et leur précision (surtout 85 % et plus) sont tirées pour chaque équipe à chaque partie. Les équipes apprennent de nouvelles attaques tous les 2 à 5 niveaux.</p>
   <p>Certaines attaques sont des attaques « tout donner », comme Surchauffe ou Close Combat : au moins {{ drop_power_min }} de puissance et {{ drop_acc }} points de précision en plus, mais ton équipe perd ensuite des crans de stats (−2 sur la stat d'attaque utilisée, ou −1 sur les deux défenses, ou −1 en Vitesse). Avec le talent Contre-jeu, ces baisses deviennent des hausses.</p>
+  <p data-kz-row>Attaques à contrecoup (comme Damoclès) : au moins {{ recoil_power_min }} de puissance et 5 points de précision en plus, mais ton équipe perd 1/4 ou 1/3 des dégâts qu'elle inflige. Les talents Juggernaut et Barrière annulent le contrecoup.</p>
+  <p data-kz-row>Attaques à recharge (comme Ultralaser) : {{ recharge_power }} de puissance et {{ recharge_acc }} % de précision, mais si elles touchent, ton équipe passe le tour suivant.</p>
+  <h3>Attaques de protection</h3>
+  <p data-kz-row>Comme Abri : elles passent avant tout le reste et bloquent l'attaque adverse du tour (dégâts et baisses de stats ; pas les boosts que l'adversaire se donne, ni les âmes de drake). Enchaînées, elles ne réussissent plus qu'une fois sur 3, puis une sur 9… Utiles contre le poison et la brûlure, ou pour faire perdre un tour à une attaque à recharge.</p>
+  <ul class="kz-wiki-items">{% for p in protects %}<li data-kz-row><span class="kz-type" data-type="{{ p.type }}">{{ p.type }}</span><div><b>{{ p.name }}</b><p>Protection</p></div></li>{% endfor %}</ul>
   <table class="kz-wiki-table"><thead><tr><th scope="col">Attaque</th><th scope="col">Type</th><th scope="col">Catégorie</th></tr></thead><tbody>
   {% for a in attacks %}<tr data-kz-row><td>{{ a.name }}</td><td><span class="kz-type" data-type="{{ a.type }}">{{ a.type }}</span></td><td>{{ a.cat|capfirst }}</td></tr>{% endfor %}
   </tbody></table>

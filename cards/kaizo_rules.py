@@ -165,6 +165,8 @@ TALENTS = {
     "barriere": {"name": "Barrière", "family": "divers",
                  "text": "Ne subit que les dégâts des attaques : ni poison, ni brûlure, ni objet."},
     "troll": {"name": "Troll", "family": "divers", "text": "Ses attaques de statut passent toujours en premier."},
+    "juggernaut": {"name": "Juggernaut", "family": "divers",
+                   "text": "Ne subit jamais le contrecoup de ses attaques."},
 }
 TALENT_FAMILIES = {"stats": "Échanges de stats", "terrain": "Âmes de drake (terrains)",
                    "changements": "Statuts et changements de stats", "precision": "Précision",
@@ -333,6 +335,36 @@ def make_terrain_move(entry: tuple) -> dict:
             "terrain_text": terrain_text(typ)}
 
 
+#: Les attaques de protection (Abri) : elles passent avant tout et bloquent
+#: l'attaque adverse du tour. Enchaînées, elles échouent de plus en plus souvent.
+PROTECT_MOVES = [("Stase de Zhonya", "Défensif"), ("Bouclier de sort", "Mental"), ("Flash défensif", "Mécanique"),
+                 ("Repli sous tour", "Macro"), ("Invulnérabilité", "Agressif")]
+PROTECT_PRIORITY = 4
+PROTECT_TEXT = "Bloque l'attaque adverse ce tour (passe en premier). Enchaînée, elle rate de plus en plus souvent."
+
+
+def make_protect_move(entry: tuple) -> dict:
+    name, typ = entry
+    return {"name": name, "type": typ, "cat": "statut", "power": 0, "acc": 100, "protect": True,
+            "protect_text": PROTECT_TEXT}
+
+
+#: Les attaques à contrecoup (Damoclès) : plus puissantes et plus précises,
+#: mais l'équipe perd une part des dégâts infligés.
+RECOIL_SHARE = 0.08
+RECOIL_POWER_MIN = 100
+RECOIL_CHOICES = (0.25, 1 / 3)
+
+#: Les attaques à recharge (Ultralaser) : 150 de puissance, puis un tour sans agir.
+RECHARGE_SHARE = 0.04
+RECHARGE_POWER = 150
+RECHARGE_ACC = 90
+
+
+def recoil_text(frac: float) -> str:
+    return f"Contrecoup {'1/4' if frac == 0.25 else '1/3'} des dégâts"
+
+
 #: Les attaques « tout donner » (Surchauffe, Close Combat) : plus fortes et
 #: plus précises, mais elles baissent les stats de l'équipe qui les lance.
 DROP_SHARE = 0.12
@@ -388,8 +420,10 @@ def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: 
     if boost is None:
         boost = rng.random() < BOOST_SHARE
     if boost:
-        pool = [b for b in BOOST_MOVES + TERRAIN_MOVES if b[0] not in exclude] or BOOST_MOVES
+        pool = [b for b in BOOST_MOVES + TERRAIN_MOVES + PROTECT_MOVES if b[0] not in exclude] or BOOST_MOVES
         entry = rng.choice(pool)
+        if entry in PROTECT_MOVES:
+            return make_protect_move(entry)
         return make_terrain_move(entry) if len(entry) == 2 else make_boost(rng, entry)
     pool = [a for a in ATTACKS if a[0] not in exclude]
     if team_type and (same_type is not None or same_type_chance is not None):
@@ -407,13 +441,24 @@ def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: 
         move["chance"] = rng.choice(EFFECT_CHANCES)
         move["power"] = max(POWER_MIN, 5 * round(move["power"] * EFFECT_POWER / 5))
         move["acc"] = max(ACC_MIN - 10, move["acc"] - EFFECT_ACC)
-    elif rng.random() < DROP_SHARE / (1 - EFFECT_SHARE):
+        return move
+    r = rng.random() * (1 - EFFECT_SHARE)
+    if r < DROP_SHARE:
         # Tout donner : la stat d'attaque −2, ou les deux défenses −1, ou la vitesse −1.
         attack_stat = "atk" if cat == "physique" else "spa"
         move["drop"] = rng.choice([{attack_stat: -2}, {"def": -1, "spd": -1}, {"spe": -1}])
         move["drop_text"] = drop_text(move["drop"])
         move["power"] = min(POWER_MAX, max(DROP_POWER_MIN, 5 * round(move["power"] * DROP_POWER / 5)))
         move["acc"] = min(100, move["acc"] + DROP_ACC)
+    elif r < DROP_SHARE + RECOIL_SHARE:
+        move["recoil"] = rng.choice(RECOIL_CHOICES)
+        move["recoil_text"] = recoil_text(move["recoil"])
+        move["power"] = min(POWER_MAX, max(RECOIL_POWER_MIN, 5 * round(move["power"] * 1.5 / 5)))
+        move["acc"] = min(100, move["acc"] + 5)
+    elif r < DROP_SHARE + RECOIL_SHARE + RECHARGE_SHARE:
+        move["recharge"] = True
+        move["recharge_text"] = "Recharge : un tour sans agir après"
+        move["power"], move["acc"] = RECHARGE_POWER, RECHARGE_ACC
     return move
 
 
@@ -740,12 +785,22 @@ def choose_attack(rng: random.Random, attacker: dict, defender: dict, phase: str
             value *= 1 + move["chance"] / 100 * 1.5  # un statut vaut bien quelques dégâts
         if move.get("drop"):
             value *= 1.3 if talent == "contre_jeu" else 0.9
+        if move.get("recoil") and talent not in ("juggernaut", "barriere"):
+            value *= 1 - move["recoil"] * 0.6
+        if move.get("recharge"):
+            value *= 0.6  # un tour perdu ensuite
         values.append(value)
     best_damage = max([v for v in values if v is not None] or [1.0])
     best, best_value = 0, -1.0
     for i, move in enumerate(attacker["moves"]):
         value = values[i]
-        if value is None and move.get("terrain"):
+        if value is None and move.get("protect"):
+            # Abri : jamais deux fois de suite, inutile si l'adversaire recharge ;
+            # meilleur quand l'adversaire souffre d'un poison ou d'une brûlure.
+            useless = attacker.get("protect_chain") or defender.get("recharging")
+            value = 0.0 if useless else best_damage * 0.2 * (
+                2 if defender.get("status") in ("poison", "brulure") else 1)
+        elif value is None and move.get("terrain"):
             typed = sum(1 for m in attacker["moves"] if m.get("cat") != "statut" and m["type"] == move["terrain"])
             active = terrain and terrain.get("type") == move["terrain"]
             value = 0.0 if active or not typed else best_damage * 0.3 * min(typed, 2) * hp_ratio
@@ -756,6 +811,8 @@ def choose_attack(rng: random.Random, attacker: dict, defender: dict, phase: str
             room = sum(max(0, 2 - abs(stages.get(st, 0))) for st in boost["stats"])
             # Utile si l'étage est encore bas et qu'on a le temps d'en profiter.
             value = best_damage * 0.45 * min(room, 2) * hp_ratio * move["acc"] / 100
+            if defender.get("recharging"):
+                value *= 1.5  # un tour gratuit
             if (boost["target"] == "self" and talent == "contre_jeu") or (
                     boost["target"] == "opp" and defender.get("talent") in ("tenacite", "contre_jeu", "revanche")):
                 value = 0.0  # se retournerait contre elle
@@ -981,9 +1038,14 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
     lock = manche.setdefault("lock", [None, None])
     boosted = manche.setdefault("boosted", [False, False])
     stages = manche.setdefault("stages", [{}, {}])
+    recharge = manche.setdefault("recharge", [False, False])
+    chain = manche.setdefault("protect_chain", [0, 0])
+    protected = [False, False]
     turn = manche["turn"]
-    sides = [dict(me, status=status[0], boosted=boosted[0], stages=stages[0], turn=turn),
-             dict(opp, status=status[1], boosted=boosted[1], stages=stages[1], turn=turn)]
+    sides = [dict(me, status=status[0], boosted=boosted[0], stages=stages[0], turn=turn, recharging=recharge[0],
+                  protect_chain=chain[0]),
+             dict(opp, status=status[1], boosted=boosted[1], stages=stages[1], turn=turn, recharging=recharge[1],
+                  protect_chain=chain[1])]
     # Les objets Choix bloquent sur la première attaque de la manche.
     if lock[0] is not None:
         my_move = lock[0]
@@ -1012,7 +1074,11 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
     # chance sur 5) et Ralentiqueue.
     priority = [0, 0]
     for i in (0, 1):
-        if sides[i].get("talent") == "troll" and moves[i].get("cat") == "statut" and not (i == 0 and potion):
+        if recharge[i] or (i == 0 and potion):
+            pass
+        elif moves[i].get("protect"):
+            priority[i] = PROTECT_PRIORITY
+        elif sides[i].get("talent") == "troll" and moves[i].get("cat") == "statut" and not (i == 0 and potion):
             priority[i] = 2
         elif held(sides[i]) == "vive_griffe" and rng.random() < 0.2:
             priority[i] = 1
@@ -1030,15 +1096,37 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
         if manche["hp"][who] <= 0 or manche["hp"][target] <= 0:
             break
         if who == 0 and potion:
+            recharge[0] = False
             continue  # le tour du joueur est passé à boire
+        if recharge[who]:
+            recharge[who] = False
+            chain[who] = 0
+            note({"who": name, "event": "recharge"})
+            continue
         before = len(log)
         acts = _can_act(rng, manche, who, sides[who], phase, log, name)
         for line in log[before:]:
             line["hp"] = list(manche["hp"])
         if not acts:
             continue
+        move = moves[who]
+        if not move.get("protect"):
+            chain[who] = 0
+        # Abri : l'attaque adverse est bloquée (sauf les boosts sur soi et les âmes de drake).
+        aimed = move.get("cat") != "statut" or (move.get("boost") or {}).get("target") == "opp"
+        if aimed and protected[target]:
+            note({"who": name, "move": move["name"], "type": move["type"], "hit": False, "dmg": 0, "crit": False,
+                  "eff": 1.0, "stab": False, "blocked": True})
+            continue
+        if move.get("protect"):
+            # Enchaînée, la protection réussit une fois sur 3, puis sur 9… et jamais en passant second.
+            ok = position == 0 and rng.random() < (1 / 3) ** chain[who]
+            chain[who] = chain[who] + 1 if ok else 0
+            protected[who] = ok
+            note({"who": name, "move": move["name"], "type": move["type"], "hit": ok, "dmg": 0, "crit": False,
+                  "eff": 1.0, "stab": False, "status_move": True, "protect": True})
+            continue
         if moves[who].get("cat") == "statut":
-            move = moves[who]
             if move.get("terrain"):
                 terrain = _set_terrain(manche, sides[who], move["terrain"])
                 note({"who": name, "move": move["name"], "type": move["type"], "hit": True, "dmg": 0, "crit": False,
@@ -1082,6 +1170,12 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
         result["dmg"] = dmg
         manche["hp"][target] = max(0, manche["hp"][target] - dmg)
         inflicted = _inflict(rng, manche, moves[who], target, sides) if result["hit"] else None
+        recoil = 0
+        if (result["hit"] and dmg > 0 and moves[who].get("recoil")
+                and sides[who].get("talent") not in ("juggernaut", "barriere")):
+            recoil = _hurt(manche, who, max(1, int(dmg * moves[who]["recoil"])))
+        if result["hit"] and moves[who].get("recharge"):
+            recharge[who] = True
         drop = {}
         if result["hit"] and moves[who].get("drop") and manche["hp"][who] > 0:
             # Tout donner : l'équipe qui attaque baisse ses propres stats.
@@ -1099,7 +1193,9 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
                 status[target] = None
             after.append(_held_event(target, "baie_prine", "mange sa Baie Prine et se soigne !"))
         note({"who": name, "move": moves[who]["name"], "type": moves[who]["type"], **result,
-              **({"inflict": inflicted} if inflicted else {}), **({"drop": drop} if drop else {})})
+              **({"inflict": inflicted} if inflicted else {}), **({"drop": drop} if drop else {}),
+              **({"recoil": recoil} if recoil else {}), **({"recharge": True} if moves[who].get("recharge")
+                                                         and result["hit"] else {})})
         if result["hit"]:
             if held(sides[who]) == "grelot_coque" and dmg > 0 and manche["hp"][who] > 0:
                 healed = _heal(manche, who, max(1, dmg // 8), sides[who])
@@ -1188,7 +1284,7 @@ def new_manche(me: dict, opp: dict, phase: str, lost=(False, False)) -> dict:
     return {"hp": list(hp), "max": list(hp), "turn": 0, "first": [False, False], "lost": list(lost),
             "status": [None, None], "sleep": [0, 0], "confusion": [0, 0], "used": [[], []],
             "lock": [None, None], "boosted": [False, False], "stages": [{}, {}], "potion_used": [False, False],
-            "terrain": None}
+            "terrain": None, "recharge": [False, False], "protect_chain": [0, 0]}
 
 
 def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed: int, max_turns: int = 60) -> bool:
@@ -1198,8 +1294,10 @@ def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed
     while max(wins) < wins_needed:
         manche = new_manche(me, opp, phase, lost)
         while min(manche["hp"]) > 0 and manche["turn"] < max_turns:
-            mine = dict(me, stages=manche["stages"][0], status=manche["status"][0])
-            theirs = dict(opp, stages=manche["stages"][1], status=manche["status"][1])
+            mine = dict(me, stages=manche["stages"][0], status=manche["status"][0],
+                        protect_chain=manche["protect_chain"][0], recharging=manche["recharge"][0])
+            theirs = dict(opp, stages=manche["stages"][1], status=manche["status"][1],
+                          protect_chain=manche["protect_chain"][1], recharging=manche["recharge"][1])
             play_turn(rng, manche, me, opp, choose_attack(rng, mine, theirs, phase,
                                                           hp_ratio=manche["hp"][0] / manche["max"][0],
                                                           terrain=manche.get("terrain")), phase)

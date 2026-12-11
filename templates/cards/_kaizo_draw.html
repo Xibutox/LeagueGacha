@@ -33,7 +33,7 @@ Les stats d'abord (avec l'identité de jeu déjà comptée), les noms des joueur
   <ul class="kz-draw-moves" aria-label="Attaques">
     {% for m in me.moves %}
     <li><span class="kz-type" data-type="{{ m.type }}">{{ m.type }}</span> <b>{{ m.name }}</b>
-      <span class="small muted">{% if m.terrain %}{{ m.terrain_text }}{% elif m.cat == "statut" %}{{ m.boost_text }}{% else %}{{ m.power }} · {{ m.acc }} %{% if m.effect %} · {{ m.effect_name }} {{ m.chance }} %{% endif %}{% if m.drop %} · {{ m.drop_text }}{% endif %}{% endif %}</span></li>
+      <span class="small muted">{% if m.protect %}Protection : bloque l'attaque adverse{% elif m.terrain %}{{ m.terrain_text }}{% elif m.cat == "statut" %}{{ m.boost_text }}{% else %}{{ m.power }} · {{ m.acc }} %{% if m.effect %} · {{ m.effect_name }} {{ m.chance }} %{% endif %}{% if m.drop %} · {{ m.drop_text }}{% endif %}{% if m.recoil %} · {{ m.recoil_text }}{% endif %}{% if m.recharge %} · recharge{% endif %}{% endif %}</span></li>
     {% endfor %}
   </ul>
 </section>

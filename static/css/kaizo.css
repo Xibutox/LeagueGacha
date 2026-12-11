@@ -405,3 +405,4 @@
 .kz-help details[open] > ul { margin-top: 10px; }
 .kz-help details + p { margin: 12px 0 0; }
 @media (prefers-reduced-motion: reduce) { .kz-help summary::after { transition: none; } }
+.kz-recharge-btn { grid-column: 1 / -1; border-style: dashed; }

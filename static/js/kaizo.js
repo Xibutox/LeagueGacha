@@ -218,6 +218,17 @@
     box.textContent = "";
     if (!state.me) return;
     var lock = state.me.lock;
+    if (state.me.recharging) {
+      // Ultralaser : un tour sans agir, un seul bouton pour le passer.
+      var r = el("button", { type: "button", class: "kz-move kz-recharge-btn" }, [
+        el("span", { class: "kz-move-top" }, [el("kbd", { class: "kz-key", "aria-hidden": "true", text: "1" }),
+          el("b", { text: "Recharger" })]),
+        el("span", { class: "kz-move-stats", text: "Ton équipe doit souffler après sa grosse attaque : ce tour, elle n'agit pas." })]);
+      r.addEventListener("click", function () { attack(lock !== null && lock !== undefined ? lock : 0); });
+      box.appendChild(r);
+      renderBag();
+      return;
+    }
     var heldName = state.me.held && state.held_items[state.me.held] ? state.held_items[state.me.held].name : "";
     state.me.moves.forEach(function (m, i) {
       var fx = m.effect ? effects[m.effect] : null;
@@ -229,7 +240,8 @@
           el("b", { text: m.name }), el("span", { class: "kz-type", "data-type": m.type, text: m.type })]),
         m.cat === "statut"
           ? el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
-              el("span", { class: "kz-boost-text", text: m.terrain ? m.terrain_text : m.boost_text }),
+              el("span", { class: "kz-boost-text", text: m.protect ? m.protect_text : m.terrain ? m.terrain_text : m.boost_text }),
+              m.protect && state.me.protect_chain ? el("span", { class: "kz-drop", text: "Enchaînée : 1 chance sur " + Math.pow(3, state.me.protect_chain) }) : null,
               m.boost && m.boost.target !== "self" ? el("span", { text: "· Précision " + m.acc + " %" }) : null])
           : el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
               el("span", { text: "Puissance " + m.power }),
@@ -238,6 +250,8 @@
         m.cat === "statut" ? null : effBadge(m.type),
         fx ? el("span", { class: "kz-effect", "data-effect": m.effect, title: fx.help, text: fx.name + " " + m.chance + " %" }) : null,
         m.drop_text ? el("span", { class: "kz-drop", title: "Après l'attaque, ton équipe perd ces crans de stats.", text: m.drop_text }) : null,
+        m.recoil_text ? el("span", { class: "kz-drop", title: "Ton équipe perd cette part des dégâts qu'elle inflige.", text: m.recoil_text }) : null,
+        m.recharge_text ? el("span", { class: "kz-drop", title: "Après avoir touché, ton équipe passe le tour suivant.", text: m.recharge_text }) : null,
         locked ? el("span", { class: "kz-lock", text: "Bloqué par " + heldName }) : null,
       ]);
       if (locked) b.disabled = true;
@@ -339,7 +353,10 @@
       case "soin": return who + " " + line.text;
       case "talent": return who + " " + line.text;
       case "fin_terrain": return line.text;
+      case "recharge": return who + " doit recharger et passe son tour.";
     }
+    if (line.blocked) return who + " utilise " + line.move + ", mais " + target + " se protège !";
+    if (line.protect) return line.hit ? who + " utilise " + line.move + " et se protège !" : who + " tente " + line.move + "… mais échoue !";
     if (!line.hit) return who + " tente " + line.move + "… raté !";
     if (line.status_move && line.terrain) {
       return /^tente/.test(line.text) ? who + " " + line.text : who + " utilise " + line.move + " et " + line.text;
@@ -360,6 +377,8 @@
     var txt = who + " utilise " + line.move + " : " + line.dmg + " dégâts" + (extra.length ? " (" + extra.join(", ") + ")" : "") + ".";
     if (line.inflict) txt += " " + target + " " + INFLICT[line.inflict] + " !";
     var drop = Object.keys(line.drop || {});
+    if (line.recoil) txt += " " + who + " subit " + line.recoil + " PV de contrecoup.";
+    if (line.recharge) txt += " " + who + " devra recharger.";
     if (drop.length) txt += " " + who + " : " + drop.map(function (s) {
       var n = line.drop[s];
       return (state.stat_short[s] || s) + " " + (n > 0 ? "+" : "−") + Math.abs(n);
@@ -422,7 +441,7 @@
     function next() {
       if (i >= lines.length) { skipping = false; flush = null; done(); return; }
       var line = lines[i];
-      if (line.event || (line.status_move && (line.terrain || line.boost_target === line.who))) pulse(line); else charge(line);
+      if (line.event || (line.status_move && (line.terrain || line.protect || line.boost_target === line.who))) pulse(line); else charge(line);
       // Les PV bougent quand le coup arrive.
       var delay = line.event || !animated() ? 0 : Math.min(330, step() * 0.29);
       var show = function () {

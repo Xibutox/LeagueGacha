@@ -455,7 +455,7 @@ def test_attack_power_is_wide_but_mostly_low():
     assert sum(p <= 50 for p in powers) > sum(p >= 100 for p in powers)
     moves = [R.roll_attack(rng) for _ in range(500)]
     assert all(m["power"] >= R.POWER_MIN for m in moves if m["cat"] != "statut")
-    assert all(m["power"] == 0 and (m.get("boost") or m.get("terrain")) for m in moves if m["cat"] == "statut")
+    assert all(m["power"] == 0 and (m.get("boost") or m.get("terrain") or m.get("protect")) for m in moves if m["cat"] == "statut")
 
 
 # --------------------------------------------------------------------- Évolutions de décembre
@@ -843,3 +843,76 @@ def test_old_talents_are_replaced_in_running_games(pool):
     assert kaizo.migrate(state)
     assert state["me"]["talent"] in R.TALENTS
     assert all(t["talent"] in R.TALENTS for t in state["world"]["teams"].values())
+
+
+# --------------------------------------------------------------------- Abri, contrecoup, recharge
+def test_protect_recoil_and_recharge_moves_are_rolled():
+    rng = random.Random(9)
+    moves = [R.roll_attack(rng) for _ in range(4000)]
+    protects = [m for m in moves if m.get("protect")]
+    recoils = [m for m in moves if m.get("recoil")]
+    recharges = [m for m in moves if m.get("recharge")]
+    assert protects and recoils and recharges
+    assert all(m["cat"] == "statut" and m["power"] == 0 for m in protects)
+    assert all(m["power"] >= R.RECOIL_POWER_MIN and m["recoil"] in R.RECOIL_CHOICES for m in recoils)
+    assert all(m["power"] == R.RECHARGE_POWER and not m.get("effect") for m in recharges)
+    assert not any(m.get("recoil") and (m.get("drop") or m.get("recharge")) for m in moves)
+
+
+def test_protect_blocks_the_attack_and_goes_first():
+    shield = R.make_protect_move(("Stase de Zhonya", "Défensif"))
+    slow = _side(members={**_side()["members"], "Jungle": {"base": 10, "level": 5}}, moves=[shield])
+    manche, log = _first_turn(slow, _side(moves=[_hit(power=150)]))
+    assert manche["hp"][0] == manche["max"][0]
+    lines = [x for x in log if x.get("move")]
+    assert lines[0]["who"] == "me" and lines[0]["protect"] and lines[0]["hit"]
+    assert lines[1]["blocked"]
+    # Enchaînée : une chance sur 3, puis sur 9 ; on mesure sur plusieurs tours.
+    successes = 0
+    for seed in range(300):
+        manche = R.new_manche(slow, _side(moves=[_hit(power=1)]), "regular")
+        R.play_turn(random.Random(seed), manche, slow, _side(moves=[_hit(power=1)]), 0, "regular")
+        log = R.play_turn(random.Random(seed + 1000), manche, slow, _side(moves=[_hit(power=1)]), 0, "regular")
+        successes += next(x for x in log if x.get("protect"))["hit"]
+    assert 60 < successes < 140  # ≈ 100
+    # Les boosts sur soi passent quand même.
+    swords = R.make_boost(random.Random(1), ("Rage de vaincre", "Agressif", "self", {"atk": 2}))
+    manche, _ = _first_turn(_side(moves=[shield]), _side(moves=[swords]))
+    assert manche["stages"][1] == {"atk": 2}
+
+
+def test_recoil_hurts_the_attacker_unless_juggernaut():
+    brave = _hit(power=120, recoil=1 / 3, recoil_text="Contrecoup 1/3 des dégâts")
+    opp = _side(moves=[_hit(power=1)])
+    manche, log = _first_turn(_side(moves=[brave]), opp)
+    line = next(x for x in log if x.get("who") == "me" and x.get("move"))
+    assert line["recoil"] == max(1, int(line["dmg"] / 3))
+    for talent in ("juggernaut", "barriere"):
+        manche, log = _first_turn(_side(moves=[brave], talent=talent), opp)
+        assert "recoil" not in next(x for x in log if x.get("who") == "me" and x.get("move"))
+
+
+def test_recharge_skips_the_next_turn():
+    beam = _hit(power=150, recharge=True, recharge_text="Recharge")
+    me = _side(moves=[beam])
+    opp = _side(members={r: {"base": 250, "level": 90} for r in R.MEMBERS}, moves=[_hit(power=1)])
+    manche, log = _first_turn(me, opp)
+    assert manche["recharge"][0]
+    log = R.play_turn(random.Random(2), manche, me, opp, 0, "regular")
+    assert any(x.get("event") == "recharge" and x["who"] == "me" for x in log)
+    assert not any(x.get("who") == "me" and x.get("move") for x in log)
+    assert not manche["recharge"][0]
+
+
+def test_the_player_can_pass_a_recharge_turn(client, django_user_model, pool):
+    user = django_user_model.objects.create_user("recharge", password="x")
+    client.force_login(user)
+    team = next(iter(pool["teams"]))
+    run = KaizoRun.objects.create(user=user, team_name="X", seed="recharge",
+                                  state=kaizo.make_state(pool, team, "recharge", 2026))
+    kaizo.enter_stage(run)
+    kaizo.start_match(run)
+    run.state["match"]["manche"]["recharge"] = [True, False]
+    run.save()
+    match = kaizo.play(run, 0)
+    assert any(x.get("event") == "recharge" for x in match["log"])
