@@ -100,6 +100,11 @@
         terrain.textContent = t.name + " · " + t.type + " ×1,5 · " + t.turns + " tour" + (t.turns > 1 ? "s" : "");
       }
     }
+    var xp = me.xp || { level: 1, pct: 0, have: 0, need: 0, next: 2 };
+    $("kz-me-xptext").textContent = "N" + xp.level + " → " + xp.next;
+    $("kz-me-xpfill").style.width = xp.pct + "%";
+    $("kz-me-xp").setAttribute("aria-valuenow", String(Math.round(xp.pct)));
+    $("kz-me-xp").title = "XP : " + xp.have + " / " + xp.need + " vers le niveau " + xp.next;
     $("kz-patch-row").hidden = !state.patch;
     $("kz-patch").textContent = state.patch ? state.patch.name + " : " + state.patch_text : "";
     var body = $("kz-me-sheet");
@@ -117,7 +122,7 @@
                    r.event ? el("span", { class: "sd-chip " + (r.event[1] < 0 ? "is-bad" : "is-good"), text: r.event[0] + " " + signed(r.event[1]) }) : null];
       body.appendChild(el("tr", {}, [
         el("td", {}, [avatar(r)]),
-        el("td", { class: "sd-who" }, [el("span", { class: "sd-ign", text: r.ign }), el("span", { class: "sd-small sd-muted", text: r.role + " · niv. " + r.level })].concat(notes)),
+        el("td", { class: "sd-who" }, [el("span", { class: "sd-ign", text: r.ign }), el("span", { class: "sd-small sd-muted", text: r.role + " · N" + r.level })].concat(notes)),
         el("th", { scope: "row", title: r.stat, text: r.short }),
         el("td", { class: "sd-bar-cell" }, [bar]),
         el("td", { class: "num" }, [el("b", { text: String(r.value), style: "color:" + statColor(r.value / ref) }),

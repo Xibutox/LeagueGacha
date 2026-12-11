@@ -430,3 +430,11 @@
   .kz-shop-list .btn { width: 100%; }
 }
 .kz-hud-next:empty, .kz-hud-next:not(:has(b)) { visibility: hidden; }
+/* Barre d'XP et équipement d'un clic */
+.kz-xp { display: block; width: 64px; height: 5px; margin-top: 3px; background: var(--abyss); border: 1px solid var(--steel); overflow: hidden; }
+.kz-xp span { display: block; height: 100%; background: linear-gradient(90deg, #3fd0e0, #7cc8f0); }
+.kz-xp.is-wide { display: inline-block; width: 140px; height: 7px; margin: 0 6px; vertical-align: middle; }
+.kz-quick-equip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px;
+  background: var(--abyss); border: 1px solid var(--gold); }
+.kz-quick-equip p { margin: 0; flex: 1 1 260px; }
+.kz-quick-equip form { margin: 0; }

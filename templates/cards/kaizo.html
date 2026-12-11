@@ -47,7 +47,8 @@
   <section class="kz-hud">
     <div><span class="muted small">Équipe</span><b>{{ run.team_name }}</b><span class="muted small">{{ state.league }}</span></div>
     <div><span class="muted small">Étape</span><b>{{ stage }}</b></div>
-    <div><span class="muted small">Niveau</span><b>{{ level }}</b></div>
+    <div class="kz-hud-level"><span class="muted small">Niveau</span><b>{{ level }}</b>
+      <span class="kz-xp" role="progressbar" aria-label="Expérience vers le niveau {{ xp.next }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ xp.pct|floatformat:0 }}" title="XP : {{ xp.have }} / {{ xp.need }} vers le niveau {{ xp.next }}"><span style="width: {{ xp.pct|stringformat:'s' }}%"></span></span></div>
     <div><span class="muted small">Score</span><b>{{ state.score }}</b></div>
     <div><span class="muted small">Argent</span><b>{{ me.money }} $</b></div>
     <div class="kz-hud-next">
@@ -77,12 +78,33 @@
       <ul class="kz-rewards">
         {% if result.points %}<li>+{{ result.points }} point{{ result.points|pluralize }}</li>{% endif %}
         <li>+{{ result.money }} $</li>
+        {% if result.xp %}<li class="kz-xp-line">+{{ result.xp }} XP
+          <span class="kz-xp is-wide" role="progressbar" aria-label="Expérience vers le niveau {{ xp.next }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ xp.pct|floatformat:0 }}"><span style="width: {{ xp.pct|stringformat:'s' }}%"></span></span>
+          <span class="muted small">{{ xp.have }} / {{ xp.need }} vers le niveau {{ xp.next }}</span></li>{% endif %}
         {% if result.item %}<li class="kz-found"><img src="{{ item_icons|get:result.item.stat }}" alt="" width="24" height="24"> Objet : {{ result.item.name }} (+{{ result.item.pct }} % {{ result_item_label }})</li>{% endif %}
         {% if result_potion %}<li class="kz-found"><img src="{{ result_potion.icon }}" alt="" width="24" height="24"> Soin trouvé : <b>{{ result_potion.name }}</b> <span class="muted small">{{ result_potion.text }}</span></li>{% endif %}
         {% if result_held %}<li class="kz-found"><img src="{{ result_held.icon }}" alt="" width="24" height="24"> Objet tenu trouvé : <b>{{ result_held.name }}</b> <span class="muted small">{{ result_held.text }}</span></li>{% endif %}
         {% for e in result.evolutions %}<li class="kz-evo">{{ e.from }} évolue en {{ e.to }} !</li>{% endfor %}
         {% if result.offer %}<li>Nouvelle attaque disponible : {{ result.offer.name }}</li>{% endif %}
       </ul>
+      {% if quick_equip %}
+      <div class="kz-quick-equip">
+        {% if quick_equip.kind == "item" %}
+        <p><b>{{ quick_equip.item.name }}</b> (+{{ quick_equip.item.pct }} % {{ result_item_label }}) va sur ton {{ quick_equip.role }}.
+          {% if quick_equip.current %}<span class="muted small">Il porte {{ quick_equip.current.name }} (+{{ quick_equip.current.pct }} %){% if not quick_equip.better %} : mieux ou aussi bien{% endif %}, qui retournera dans ton inventaire.</span>{% endif %}</p>
+        <form method="post" action="{% url 'cards:kaizo_equip' %}">{% csrf_token %}
+          <input type="hidden" name="item" value="{{ quick_equip.index }}"><input type="hidden" name="role" value="{{ quick_equip.role }}">
+          <button class="btn{% if quick_equip.better %} btn-gold{% endif %}">Équiper sur le {{ quick_equip.role }}</button>
+        </form>
+        {% else %}
+        <p><b>{{ result_held.name }}</b> : {{ result_held.text }}{% if quick_equip.current %} <span class="muted small">Il remplacera ton objet tenu actuel.</span>{% endif %}</p>
+        <form method="post" action="{% url 'cards:kaizo_hold' %}">{% csrf_token %}
+          <input type="hidden" name="held" value="{{ quick_equip.key }}">
+          <button class="btn btn-gold">Le faire tenir</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
     {% endif %}
     {% if result.note %}<p><b>{{ result.note }}</b></p>{% endif %}
     {% if result.text %}<p>{{ result.text }}</p>{% endif %}

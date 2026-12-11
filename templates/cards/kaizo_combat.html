@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Combat — Kaizo — LeagueGacha{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'css/kaizo-showdown.css' %}?v=3">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/kaizo-showdown.css' %}?v=5">{% endblock %}
 {% block content %}
 {% comment %}L'écran de combat, à la manière de Pokémon Showdown : la scène, les
 commandes dessous, le journal à côté, et un panneau d'infos (tes stats, le carnet
@@ -70,6 +70,7 @@ sur l'adversaire). Sur PC large, trois colonnes ; sur téléphone, tout s'empile
           <h2 id="kz-me-panel-title">Ton équipe</h2>
           <span class="kz-type" id="kz-me-ptype"></span>
         </div>
+        <div class="sd-xp"><span id="kz-me-xptext"></span><span class="sd-xp-bar" role="progressbar" aria-label="Expérience" aria-valuemin="0" aria-valuemax="100" id="kz-me-xp"><span id="kz-me-xpfill"></span></span></div>
         <table class="sd-stats">
           <caption class="sr-only">Les stats de ton équipe en combat</caption>
           <tbody id="kz-me-sheet"></tbody>
@@ -119,4 +120,4 @@ sur l'adversaire). Sur PC large, trois colonnes ; sur téléphone, tout s'empile
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=61" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=62" defer></script>{% endblock %}

@@ -128,6 +128,7 @@ def build_pool(year: int) -> dict:
                .values_list("player_id", flat=True).distinct())
     intl_teams = set(GameAppearance.objects.filter(tournament__league__in=events, tournament__year=year)
                      .values_list("team_id", flat=True).distinct())
+    photos = player_photos(list(acc))
     players = {}
     for pid, a in acc.items():
         role = max(a["roles"], key=a["roles"].get)
@@ -138,7 +139,7 @@ def build_pool(year: int) -> dict:
         players[pid] = {"id": pid, "ign": a["player"].ign, "role": role, "score": a["score"] / a["games"],
                         "origin": origin, "league": league.short_name or league.name,
                         "team": a["team"].short_name or a["team"].name if a["team"] else "",
-                        "photo": _photo(a["player"])}
+                        "photo": photos.get(pid, "")}
     for role in ROLES5:
         ranked = sorted((p for p in players.values() if p["role"] == role), key=lambda p: -p["score"])
         for rank, p in enumerate(ranked):
@@ -159,12 +160,12 @@ def build_pool(year: int) -> dict:
     for t in teams.values():
         t["win_rate"] = t["wins"] / t["games"] if t["games"] else 0
         t["tier"] = "top" if t["id"] in intl_teams else "mid"
-    coaches = [{"id": f"c{c.pk}", "name": c.name, "team_id": c.team_id}
+    coaches = [{"id": f"c{c.pk}", "name": c.name, "team_id": c.team_id, "photo": _photo(c)}
                for c in Coach.objects.filter(team_id__in=list(teams))]
     covered = {c["team_id"] for c in coaches}
     for t in teams.values():
         if t["id"] not in covered:  # pas de coach connu : un coach générique
-            coaches.append({"id": f"t{t['id']}", "name": f"Staff de {t['short']}", "team_id": t["id"]})
+            coaches.append({"id": f"t{t['id']}", "name": f"Staff de {t['short']}", "team_id": t["id"], "photo": ""})
     ranked = sorted(coaches, key=lambda c: -teams[c["team_id"]]["win_rate"] if c["team_id"] in teams else 0)
     for rank, c in enumerate(ranked):
         c["base"] = R.base_from_rank(rank, len(ranked))
@@ -175,11 +176,58 @@ def build_pool(year: int) -> dict:
     return {"players": players, "teams": teams, "coaches": {c["id"]: c for c in coaches}}
 
 
-def _photo(player) -> str:
+def _photo(obj) -> str:
     try:
-        return player.photo.url if player.photo else ""
+        return obj.photo.url if obj.photo else ""
     except ValueError:
         return ""
+
+
+def player_photos(player_ids) -> dict:
+    """{id de joueur: URL} : la photo de sa carte la plus récente, sinon sa
+    photo principale (comme le reste du site)."""
+    from esport.models import Player
+
+    from .models import Card
+
+    out = {}
+    for card in (Card.objects.filter(player_id__in=player_ids).select_related("image", "player")
+                 .order_by("player_id", "-split__year", "-pk")):
+        if card.player_id not in out:
+            url = card.image_url
+            if url:
+                out[card.player_id] = url
+    for player in Player.objects.filter(pk__in=[p for p in player_ids if p not in out]).exclude(photo=""):
+        out[player.pk] = _photo(player)
+    return out
+
+
+#: Les noms et photos d'une partie en cours sont remis à jour au plus une fois par jour.
+def refresh_pool(state: dict) -> bool:
+    """Remet à jour, dans une partie en cours, les photos des joueurs et les
+    coachs importés depuis sa création (« Staff de G2 » devient le vrai coach)."""
+    today = timezone.localdate().isoformat()
+    if state.get("pool_refreshed") == today:
+        return False
+    state["pool_refreshed"] = today
+    pool = state["pool"]
+    photos = player_photos([int(k) for k in pool["players"] if str(k).isdigit()])
+    for key, p in pool["players"].items():
+        if str(key).isdigit() and photos.get(int(key)):
+            p["photo"] = photos[int(key)]
+    by_team, by_id = {}, {}
+    for c in Coach.objects.all():
+        by_id[f"c{c.pk}"] = c
+        if c.team_id:
+            by_team.setdefault(c.team_id, c)
+    for key, c in pool["coaches"].items():
+        # Un coach connu garde son identité ; un « Staff de… » prend le coach de son équipe.
+        coach = by_id.get(str(key)) if not str(key).startswith("t") else by_team.get(c.get("team_id"))
+        if coach is None:
+            continue
+        c["name"] = c["ign"] = coach.name
+        c["photo"] = _photo(coach)
+    return True
 
 
 def team_choices() -> dict[str, list[dict]]:
@@ -320,7 +368,7 @@ def new_run(user, team_id: int, seed: str | None = None) -> KaizoRun:
 
 def active_run(user) -> KaizoRun | None:
     run = KaizoRun.objects.filter(user=user, status=KaizoRun.Status.ACTIVE).first()
-    if run and migrate(run.state):
+    if run and (migrate(run.state) | refresh_pool(run.state)):
         run.save(update_fields=["state"])
     return run
 
@@ -763,8 +811,9 @@ def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
     now = opponent_level(state)
     step = max(0.5, level_step(state))
     before_level = team_level_of(state)
-    me["xp"] += ((R.xp_for(now + step) - R.xp_for(now)) * (1.4 if won else 0.9) * rng.uniform(0.85, 1.15)
-                 * R.XP_HELD.get(held_now, 1.0))
+    xp_gain = ((R.xp_for(now + step) - R.xp_for(now)) * (1.4 if won else 0.9) * rng.uniform(0.85, 1.15)
+               * R.XP_HELD.get(held_now, 1.0))
+    me["xp"] += xp_gain
     if won:
         for role, m in me["members"].items():
             m["wins"] += 1
@@ -781,7 +830,7 @@ def end_match(run: KaizoRun, won: bool, rng: random.Random) -> None:
                              "potion": potion or ""})
     state["result"] = {"kind": "match", "won": won, "wins": match["wins"], "opp": opp["name"], "points": points,
                        "money": money, "item": item, "held": found, "potion": potion, "evolutions": gained,
-                       "offer": offer, "level": level, "level_before": before_level}
+                       "offer": offer, "level": level, "level_before": before_level, "xp": round(xp_gain)}
     state["match"] = None
     advance_after_match(state, won, rng)
 
@@ -835,6 +884,19 @@ def next_learn_level(state: dict) -> int | None:
     learnset = me.get("learnset") or []
     i = me.get("learned", 0)
     return learnset[i]["level"] if i < len(learnset) else None
+
+
+def xp_progress(state: dict) -> dict:
+    """La barre d'XP : le niveau de base de l'équipe (avant la croissance de
+    chaque membre) et l'avancée vers le suivant."""
+    xp = state["me"]["xp"]
+    level = max(1, int(max(0.0, xp) ** (1 / 3) + 1e-9))
+    if level >= R.MAX_LEVEL:
+        return {"level": R.MAX_LEVEL, "next": R.MAX_LEVEL, "pct": 100, "have": 0, "need": 0}
+    low, high = R.xp_for(level), R.xp_for(level + 1)
+    have = max(0.0, xp - low)
+    return {"level": level, "next": level + 1, "pct": round(100 * have / (high - low), 1),
+            "have": int(have), "need": int(high - low)}
 
 
 def team_level_of(state: dict) -> float:

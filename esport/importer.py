@@ -353,7 +353,7 @@ class LeaguepediaImporter:
         return rows
 
     # ================================================================ Coachs
-    def import_coaches(self, teams) -> int:
+    def import_coaches(self, teams, with_images: bool = True) -> int:
         """Les coachs actuels de ces équipes (table Players, rôle « Coach »),
         pour le mode Kaizo. Un coach qui a changé d'équipe est déplacé."""
         from .models import Coach
@@ -362,7 +362,8 @@ class LeaguepediaImporter:
         saved = 0
         for batch in chunked(list(by_name), 20):
             rows = self.client.cargo(
-                tables="Players=P", fields="P.OverviewPage=OverviewPage,P.ID=IGN,P.Team=Team,P.Role=Role",
+                tables="Players=P",
+                fields="P.OverviewPage=OverviewPage,P.ID=IGN,P.Team=Team,P.Role=Role,P.Image=Image",
                 where=in_clause("P.Team", batch) + " AND P.Role LIKE '%Coach%' AND P.IsRetired != '1'",
             )
             for row in rows:
@@ -371,9 +372,14 @@ class LeaguepediaImporter:
                 if not page or team is None:
                     continue
                 Coach.objects.update_or_create(overview_page=page, defaults={
-                    "name": row.get("IGN") or page, "team": team})
+                    "name": row.get("IGN") or page, "team": team, "image_filename": (row.get("Image") or "")[:255]})
                 saved += 1
         self.log(f"Coachs : {saved}")
+        if with_images:
+            coaches = Coach.objects.filter(team__in=list(by_name.values())).exclude(image_filename="")
+            photos = self.download_images([(c, "image_filename", "photo") for c in coaches])
+            if photos:
+                self.log(f"Photos de coachs : {photos}")
         return saved
 
     # ================================================================ Joueurs

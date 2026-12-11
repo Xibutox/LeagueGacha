@@ -88,6 +88,8 @@ def kaizo_home(request):
         "result_held": held.get((state.get("result") or {}).get("held") or ""),
         "result_potion": potions.get((state.get("result") or {}).get("potion") or ""),
         "potions": [{**potions[k], "count": n} for k, n in (me.get("potions") or {}).items() if k in potions],
+        "xp": kaizo.xp_progress(state),
+        "quick_equip": _quick_equip(state),
         "shop": [{**potions[k], "price": price, "owned": (me.get("potions") or {}).get(k, 0)}
                  for k, price in R.POTION_PRICES.items()] if kaizo.shop_open(state) else [],
         "bag_count": sum((me.get("potions") or {}).values()), "bag_max": R.POTION_BAG_MAX,
@@ -235,6 +237,24 @@ def _status_of(manche: dict, i: int) -> list[dict]:
     return out
 
 
+def _quick_equip(state: dict) -> dict | None:
+    """Après un match : l'objet trouvé, prêt à équiper d'un clic sur le poste
+    dont il monte la stat (ou à tenir, pour un objet tenu)."""
+    result = state.get("result") or {}
+    me = state["me"]
+    item = result.get("item")
+    if item and item in me["items"]:
+        role = R.ROLE_OF[item["stat"]]
+        current = me["members"][role].get("item")
+        return {"kind": "item", "index": me["items"].index(item), "role": role, "item": item,
+                "current": current, "better": not current or current["pct"] < item["pct"]
+                or current["stat"] != item["stat"]}
+    held = result.get("held")
+    if held and held in me.get("bag", []) and me.get("held") != held:
+        return {"kind": "held", "key": held, "current": me.get("held") or ""}
+    return None
+
+
 def battle_payload(run: KaizoRun) -> dict:
     state = run.state
     match = state.get("match")
@@ -278,7 +298,8 @@ def battle_payload(run: KaizoRun) -> dict:
                "moves": me["moves"], "events": match["me_events"], "status": _status_of(manche, 0),
                "sheet": sheet, "held": me.get("held") or "", "lock": (manche.get("lock") or [None, None])[0],
                "recharging": bool((manche.get("recharge") or [False, False])[0]),
-               "protect_chain": (manche.get("protect_chain") or [0, 0])[0]},
+               "protect_chain": (manche.get("protect_chain") or [0, 0])[0],
+               "xp": kaizo.xp_progress(state)},
         "opp": {"name": opp_team["name"], "short": opp_team["short"], "logo": logos.get(match["opp"], ""),
                 "type": opp_team["type"], "level": round(R.team_level(match["opp_side"])),
                 "hp_pct": round(100 * manche["hp"][1] / manche["max"][1], 1),

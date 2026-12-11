@@ -403,6 +403,8 @@ class Coach(models.Model):
     name = models.CharField("nom", max_length=200)
     team = models.ForeignKey(Team, verbose_name="équipe", on_delete=models.SET_NULL, null=True, blank=True,
                              related_name="coaches")
+    image_filename = models.CharField("photo (Leaguepedia)", max_length=255, blank=True)
+    photo = models.ImageField("photo", upload_to="coaches/", storage=game_storage, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

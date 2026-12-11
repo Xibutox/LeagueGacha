@@ -960,3 +960,41 @@ def test_the_opponent_notes_are_folded_before_the_match(client, django_user_mode
     page = client.get("/kaizo/").content.decode()
     assert '<details class="kz-scout">' in page and "Carnet sur" in page
     assert page.index("Jouer le match") < page.index('<details class="kz-scout">')
+
+
+# --------------------------------------------------------------------- XP, équipement d'un clic, coachs
+def test_xp_progress_bar(pool):
+    state = kaizo.make_state(pool, next(iter(pool["teams"])), "xp", 2026)
+    state["me"]["xp"] = R.xp_for(10) + (R.xp_for(11) - R.xp_for(10)) / 4
+    bar = kaizo.xp_progress(state)
+    assert bar["level"] == 10 and bar["next"] == 11 and bar["pct"] == pytest.approx(25, abs=0.2)
+    assert bar["need"] == int(R.xp_for(11) - R.xp_for(10))
+
+
+def test_a_found_item_can_be_equipped_in_one_click(client, django_user_model, pool):
+    run = _client_run(client, django_user_model, pool, "equipe-vite")
+    item = {"name": "Lame test", "stat": "atk", "pct": 12}
+    run.state["me"]["items"].append(item)
+    run.state["result"] = {"kind": "match", "won": True, "wins": [3, 0], "opp": "Y", "money": 300, "item": item,
+                           "xp": 40}
+    run.save()
+    page = client.get("/kaizo/").content.decode()
+    assert "Équiper sur le Bot" in page and "+40 XP" in page
+    index = run.state["me"]["items"].index(item)
+    client.post("/kaizo/objet/", {"item": index, "role": "Bot"})
+    run.refresh_from_db()
+    assert run.state["me"]["members"]["Bot"]["item"] == item
+    assert "Équiper sur le Bot" not in client.get("/kaizo/").content.decode()
+
+
+def test_running_games_get_the_imported_coach_and_photos(db, pool):
+    from esport.models import Coach, Team
+
+    team = Team.objects.create(name="G2 Esports", short_name="G2")
+    state = kaizo.make_state(pool, next(iter(pool["teams"])), "staff", 2026)
+    state["pool"]["coaches"]["t999"] = {"id": "t999", "name": "Staff de G2", "ign": "Staff de G2",
+                                        "team_id": team.pk, "photo": ""}
+    Coach.objects.create(overview_page="Dylan Falco", name="Dylan Falco", team=team)
+    assert kaizo.refresh_pool(state)
+    assert state["pool"]["coaches"]["t999"]["ign"] == "Dylan Falco"
+    assert not kaizo.refresh_pool(state)  # une fois par jour
