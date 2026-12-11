@@ -78,6 +78,15 @@
     if ($("kz-me-identity")) {
       $("kz-me-identity").textContent = me.identity && me.identity.key ? me.identity.name + " : " + me.identity.text : "";
     }
+    var terrain = $("kz-terrain");
+    if (terrain) {
+      var t = state.terrain;
+      terrain.hidden = !t;
+      if (t) {
+        terrain.setAttribute("data-type", t.type);
+        terrain.textContent = t.name + " : attaques " + t.type + " ×1,5 · encore " + t.turns + " tour" + (t.turns > 1 ? "s" : "");
+      }
+    }
     if ($("kz-patch")) {
       $("kz-patch").textContent = state.patch ? state.patch.name + " : " + state.patch_text + " (toutes les équipes)" : "";
     }
@@ -219,14 +228,16 @@
         el("span", { class: "kz-move-top" }, [el("kbd", { class: "kz-key", "aria-hidden": "true", text: String(i + 1) }),
           el("b", { text: m.name }), el("span", { class: "kz-type", "data-type": m.type, text: m.type })]),
         m.cat === "statut"
-          ? el("span", { class: "kz-move-stats" }, [catIcon(m.cat), el("span", { class: "kz-boost-text", text: m.boost_text }),
+          ? el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
+              el("span", { class: "kz-boost-text", text: m.terrain ? m.terrain_text : m.boost_text }),
               m.boost && m.boost.target !== "self" ? el("span", { text: "· Précision " + m.acc + " %" }) : null])
           : el("span", { class: "kz-move-stats" }, [catIcon(m.cat),
               el("span", { text: "Puissance " + m.power }),
-              stab ? el("span", { class: "kz-stab", title: "Même type que l'équipe : dégâts ×1,5", text: "×1.5" }) : null,
+              stab ? el("span", { class: "kz-stab", title: "Même type que l'équipe : dégâts " + (state.me.stab || "×1.5"), text: state.me.stab || "×1.5" }) : null,
               el("span", { text: "· Précision " + m.acc + " %" })]),
         m.cat === "statut" ? null : effBadge(m.type),
         fx ? el("span", { class: "kz-effect", "data-effect": m.effect, title: fx.help, text: fx.name + " " + m.chance + " %" }) : null,
+        m.drop_text ? el("span", { class: "kz-drop", title: "Après l'attaque, ton équipe perd ces crans de stats.", text: m.drop_text }) : null,
         locked ? el("span", { class: "kz-lock", text: "Bloqué par " + heldName }) : null,
       ]);
       if (locked) b.disabled = true;
@@ -326,8 +337,13 @@
       case "brulure": return who + " souffre de sa brûlure : " + line.dmg + " dégâts.";
       case "objet": return who + " " + line.text;
       case "soin": return who + " " + line.text;
+      case "talent": return who + " " + line.text;
+      case "fin_terrain": return line.text;
     }
     if (!line.hit) return who + " tente " + line.move + "… raté !";
+    if (line.status_move && line.terrain) {
+      return /^tente/.test(line.text) ? who + " " + line.text : who + " utilise " + line.move + " et " + line.text;
+    }
     if (line.status_move) {
       var changes = Object.keys(line.boost || {});
       if (!changes.length) return who + " utilise " + line.move + "… mais ça n'a plus d'effet.";
@@ -343,6 +359,11 @@
     if (line.eff < 1) extra.push("pas très efficace");
     var txt = who + " utilise " + line.move + " : " + line.dmg + " dégâts" + (extra.length ? " (" + extra.join(", ") + ")" : "") + ".";
     if (line.inflict) txt += " " + target + " " + INFLICT[line.inflict] + " !";
+    var drop = Object.keys(line.drop || {});
+    if (drop.length) txt += " " + who + " : " + drop.map(function (s) {
+      var n = line.drop[s];
+      return (state.stat_short[s] || s) + " " + (n > 0 ? "+" : "−") + Math.abs(n);
+    }).join(", ") + ".";
     return txt;
   }
 
@@ -401,7 +422,7 @@
     function next() {
       if (i >= lines.length) { skipping = false; flush = null; done(); return; }
       var line = lines[i];
-      if (line.event || (line.status_move && line.boost_target === line.who)) pulse(line); else charge(line);
+      if (line.event || (line.status_move && (line.terrain || line.boost_target === line.who))) pulse(line); else charge(line);
       // Les PV bougent quand le coup arrive.
       var delay = line.event || !animated() ? 0 : Math.min(330, step() * 0.29);
       var show = function () {

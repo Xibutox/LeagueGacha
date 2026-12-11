@@ -386,3 +386,12 @@
   .kz-head-run .kz-runbar .btn { padding: 6px 12px; font-size: .82rem; }
   .kz-long { display: none; }
 }
+.kz-draw-badges { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.kz-drop { display: inline-block; margin-top: 4px; padding: 1px 6px; font-size: .78rem; color: #ffd0d4; background: rgba(201, 42, 58, .25); border: 1px solid rgba(201, 42, 58, .6); }
+.kz-terrain { margin: 8px 0 0; padding: 6px 10px; font: 600 .9rem/1.3 var(--display); border-left: 4px solid var(--gold); background: var(--abyss); }
+.kz-terrain[hidden] { display: none; }
+.kz-terrain[data-type="Agressif"] { border-left-color: #e5484d; }
+.kz-terrain[data-type="Macro"] { border-left-color: #3fa7d6; }
+.kz-terrain[data-type="Mental"] { border-left-color: #a27cf0; }
+.kz-terrain[data-type="Mécanique"] { border-left-color: #f0b429; }
+.kz-terrain[data-type="Défensif"] { border-left-color: #52b788; }

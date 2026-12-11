@@ -33,6 +33,7 @@
         <div class="small"><b id="kz-me-hptext"></b> <span class="muted" id="kz-me-info"></span></div>
       </div>
     </div>
+    <p class="kz-terrain" id="kz-terrain" hidden></p>
     <div class="kz-log" id="kz-log" aria-live="polite" title="Clique pour passer l'animation"></div>
     <div class="kz-comfort">
       <div class="kz-speed" role="group" aria-label="Vitesse du combat">
@@ -79,4 +80,4 @@
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=50" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=51" defer></script>{% endblock %}

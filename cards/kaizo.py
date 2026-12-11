@@ -272,10 +272,12 @@ def migrate(state: dict) -> bool:
     """Met une partie commencée avant les nouveautés à jour : identité de jeu,
     attaques à apprendre, potions, talents retirés. Renvoie True si l'état a
     changé (à enregistrer)."""
-    if state.get("version", 1) >= STATE_VERSION:
+    teams = state["world"]["teams"]
+    unknown_talent = state["me"].get("talent") not in R.TALENTS or any(
+        t.get("talent") not in R.TALENTS for t in teams.values())
+    if state.get("version", 1) >= STATE_VERSION and not unknown_talent:
         return False
     rng = random.Random(f"migrate:{state.get('year')}:{state.get('team')}")
-    teams = state["world"]["teams"]
     for team in teams.values():
         team.setdefault("identity", rng.choice(list(R.IDENTITIES)))
         team.setdefault("learnset", R.roll_learnset(rng, START_LEVEL, team["moves"]))
@@ -1104,11 +1106,19 @@ def team_sheet(state: dict) -> list[dict]:
         # L'identité de jeu compte dans la valeur affichée : c'est la stat réelle.
         nature = "+" if stat == identity["up"] else "-" if stat == identity["down"] else ""
         value *= 1 + (R.IDENTITY_PCT / 100 if nature == "+" else -R.IDENTITY_PCT / 100 if nature == "-" else 0)
+        # Les talents qui doublent ou divisent une stat comptent aussi.
+        talent_x = R.TALENT_STATS.get(me.get("talent") or "", {}).get(stat, 1)
+        value *= talent_x
+        mult = talent_x * (1 + (R.IDENTITY_PCT / 100 if nature == "+" else -R.IDENTITY_PCT / 100 if nature == "-" else 0))
         value = int(R.cap_stat(value))
         pot = potential_range(info["base"], m["growth"], m.get("potential", 1.0), role)
+        if mult != 1:  # la fourchette de fin d'année avec identité et talent
+            pot = [max(1, int(R.cap_stat(pot[0] * mult))), int(R.cap_stat(pot[1] * mult)) + 1]
         out.append({"role": role, "stat": stat, "stat_label": R.STAT_LABELS[stat], "ign": info["ign"],
                     "team": info.get("team", ""), "photo": info.get("photo", ""), "level": level,
                     "value": value, "nature": nature, "stat_short": R.STAT_SHORT[stat],
+                    "talent_x": "" if talent_x == 1 else f"×{talent_x:g}".replace(".", ","),
+                    "talent_up": talent_x > 1,
                     "growth": m["growth"], "item": m.get("item"),
                     "potential": pot,
                     # Barres sur l'échelle 0–255 : la valeur et la fourchette de fin d'année.

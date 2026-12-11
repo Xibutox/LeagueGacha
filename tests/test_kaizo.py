@@ -455,7 +455,7 @@ def test_attack_power_is_wide_but_mostly_low():
     assert sum(p <= 50 for p in powers) > sum(p >= 100 for p in powers)
     moves = [R.roll_attack(rng) for _ in range(500)]
     assert all(m["power"] >= R.POWER_MIN for m in moves if m["cat"] != "statut")
-    assert all(m["power"] == 0 and m["boost"] for m in moves if m["cat"] == "statut")
+    assert all(m["power"] == 0 and (m.get("boost") or m.get("terrain")) for m in moves if m["cat"] == "statut")
 
 
 # --------------------------------------------------------------------- Évolutions de décembre
@@ -652,3 +652,194 @@ def test_the_draw_comes_first_on_the_hub(client, django_user_model, pool):
     defense = next(m for m in sheet if m["stat"] == "def")
     assert atk["nature"] == "+" and defense["nature"] == "-"
     assert f"<b>{sum(m['value'] for m in sheet)}</b>" in page
+
+
+# --------------------------------------------------------------------- Talents à la Pokémon
+def _hit(name="Coup", typ="Mental", power=60, acc=100, cat="physique", **extra):
+    return {"name": name, "type": typ, "cat": cat, "power": power, "acc": acc, **extra}
+
+
+def _first_turn(me, opp, move=0, seed=1):
+    manche = R.new_manche(me, opp, "regular")
+    log = R.play_turn(random.Random(seed), manche, me, opp, move, "regular")
+    return manche, log
+
+
+def test_every_talent_is_described_and_the_old_ones_are_gone():
+    for key in ("saison", "playoffs", "inter", "premier_sang", "tilt", "eclair", "regulier", "sniper"):
+        assert key not in R.TALENTS
+    assert len(R.TALENTS) >= 30
+    assert all(t["family"] in R.TALENT_FAMILIES and t["text"] for t in R.TALENTS.values())
+
+
+def test_stat_trading_talents_double_one_stat_and_halve_another():
+    plain = R.battle_stats(_side(), "regular")
+    carry = R.battle_stats(_side(talent="hyper_carry"), "regular")
+    assert carry["atk"] == pytest.approx(plain["atk"] * 2) and carry["def"] == pytest.approx(plain["def"] * 0.5)
+    scaling = _side(talent="scaling")
+    assert R.battle_stats(dict(scaling, turn=0), "regular")["atk"] == pytest.approx(plain["atk"] * 0.5)
+    assert R.battle_stats(dict(scaling, turn=2), "regular")["atk"] == pytest.approx(plain["atk"] * 1.5)
+    rage = _side(talent="rage")
+    assert R.battle_stats(dict(rage, status="poison"), "regular")["spa"] == pytest.approx(plain["spa"] * 1.5)
+
+
+def test_the_draw_shows_stat_trading_talents(pool):
+    team = next(iter(pool["teams"]))
+    state = kaizo.make_state(pool, team, "carry", 2026)
+    state["me"]["talent"], state["me"]["identity"] = "hyper_carry", ""
+    sheet = {m["stat"]: m for m in kaizo.team_sheet(state)}
+    state["me"]["talent"] = "oeil_lynx"
+    plain = {m["stat"]: m for m in kaizo.team_sheet(state)}
+    assert sheet["atk"]["talent_x"] == "×2" and sheet["def"]["talent_x"] == "×0,5" and not sheet["hp"]["talent_x"]
+    assert sheet["atk"]["value"] in (plain["atk"]["value"] * 2, plain["atk"]["value"] * 2 + 1)
+
+
+def test_drake_souls_boost_a_type_for_both_teams():
+    me = _side(talent="ame_infernale", moves=[_hit(typ="Agressif")])
+    opp = _side(moves=[_hit(typ="Agressif")])
+    manche, log = _first_turn(me, opp)
+    assert manche["terrain"]["type"] == "Agressif"
+    assert any(x.get("event") == "talent" and x.get("terrain") == "Agressif" for x in log)
+    attacker, defender = dict(me, talent=""), dict(opp)
+    with_soul = R.move_mult(attacker, defender, me["moves"][0], terrain={"type": "Agressif"})
+    assert with_soul == pytest.approx(R.move_mult(attacker, defender, me["moves"][0]) * R.TERRAIN_MULT)
+    # Elle s'éteint au bout de 5 tours.
+    for _ in range(R.TERRAIN_TURNS):
+        manche["hp"] = list(manche["max"])
+        R.play_turn(random.Random(2), manche, me, opp, 0, "regular")
+    assert manche["terrain"] is None
+
+
+def test_the_drake_moves_summon_a_soul():
+    move = R.make_terrain_move(("Drake hextech", "Mécanique"))
+    assert move["cat"] == "statut" and move["terrain"] == "Mécanique" and "×1,5" in move["terrain_text"]
+    me, opp = _side(moves=[move]), _side()
+    manche, log = _first_turn(me, opp)
+    assert manche["terrain"]["type"] == "Mécanique" and manche["terrain"]["turns"] == R.TERRAIN_TURNS - 1
+    long = _side(moves=[move], talent="controle_objectifs")
+    manche, _ = _first_turn(long, opp)
+    assert manche["terrain"]["turns"] == R.TERRAIN_TURNS_LONG - 1
+    rng = random.Random(3)
+    assert any(R.roll_attack(rng, boost=True).get("terrain") for _ in range(200))
+
+
+def test_all_in_moves_lower_your_own_stats_and_contre_jeu_reverses_it():
+    rng = random.Random(5)
+    drops = [m for m in (R.roll_attack(rng, boost=False) for _ in range(2000)) if m.get("drop")]
+    assert 0.08 < len(drops) / 2000 < 0.16
+    assert all(m["power"] >= R.DROP_POWER_MIN and not m.get("effect") and m["drop_text"].startswith("puis")
+               for m in drops)
+    overheat = _hit(cat="spéciale", power=130, drop={"spa": -2}, drop_text="puis −2 Atq Spé")
+    manche, log = _first_turn(_side(moves=[overheat]), _side())
+    assert manche["stages"][0] == {"spa": -2}
+    assert next(x for x in log if x.get("who") == "me" and x.get("move"))["drop"] == {"spa": -2}
+    manche, _ = _first_turn(_side(moves=[overheat], talent="contre_jeu"), _side())
+    assert manche["stages"][0] == {"spa": 2}
+
+
+def _screech(stats=None):
+    move = R.make_boost(random.Random(1), ("Feinte", "Mécanique", "opp", stats or {"def": -2}))
+    move["acc"] = 100
+    return move
+
+
+def test_stat_change_talents():
+    # Ténacité : l'adversaire ne baisse pas ses stats.
+    manche, log = _first_turn(_side(moves=[_screech()]), _side(talent="tenacite"))
+    assert manche["stages"][1] == {} and any(x.get("talent") == "tenacite" for x in log)
+    # Boule de neige : ×2.
+    swords = R.make_boost(random.Random(1), ("Rage de vaincre", "Agressif", "self", {"atk": 2}))
+    manche, _ = _first_turn(_side(moves=[swords], talent="boule_de_neige"), _side())
+    assert manche["stages"][0] == {"atk": 4}
+    # Esprit de revanche : une baisse subie donne +2 Atq et +2 Atq Spé.
+    manche, log = _first_turn(_side(moves=[_screech()]), _side(talent="revanche"))
+    assert manche["stages"][1] == {"def": -2, "atk": 2, "spa": 2}
+    # Aura de champion : la meilleure stat d'attaque adverse −1 dès l'entrée.
+    manche, log = _first_turn(_side(talent="aura"), _side())
+    assert manche["stages"][1] in ({"atk": -1}, {"spa": -1})
+    # Tempo : +1 Vitesse par tour.
+    manche, _ = _first_turn(_side(talent="tempo"), _side())
+    assert manche["stages"][0] == {"spe": 1}
+    # Joueur lunatique : +2 et −1.
+    manche, _ = _first_turn(_side(talent="lunatique"), _side())
+    assert sorted(manche["stages"][0].values()) == [-1, 2]
+    # Jouer son jeu : on ignore les étages adverses.
+    unaware = R.damage(random.Random(1), _side(talent="jouer_son_jeu"), _side(stages={"def": 6}),
+                       _hit(), "regular", crit_roll=False)
+    plain = R.damage(random.Random(1), _side(), _side(), _hit(), "regular", crit_roll=False)
+    assert unaware["dmg"] == plain["dmg"]
+
+
+def test_status_immunity_and_barrier():
+    toxic = _hit(effect="poison", effect_name="Poison", chance=100)
+    manche, _ = _first_turn(_side(moves=[toxic]), _side(talent="purification"))
+    assert manche["status"][1] is None
+    manche, _ = _first_turn(_side(moves=[toxic]), _side())
+    assert manche["status"][1] == "poison"
+    manche, _ = _first_turn(_side(moves=[toxic], talent="force_brute"), _side())
+    assert manche["status"][1] is None  # Force brute : plus d'effet secondaire
+    manche, log = _first_turn(_side(moves=[toxic]), _side(talent="barriere", moves=[_hit(power=10)]))
+    assert not any(x.get("event") == "poison" for x in log)
+
+
+def test_accuracy_talents():
+    miss = _hit(acc=50)
+    assert R.accuracy(_side(talent="oeil_lynx"), _side(), miss) == pytest.approx(65)
+    assert R.accuracy(_side(talent="pile_ou_face"), _side(), miss) == pytest.approx(40)
+    assert R.accuracy(_side(), _side(talent="corps_a_corps"), _hit(acc=1)) is None
+    hits = sum(R.damage(random.Random(i), _side(talent="corps_a_corps"), _side(), _hit(acc=1), "regular")["hit"]
+               for i in range(50))
+    assert hits == 50
+    assert R.move_mult(_side(talent="pile_ou_face"), _side(), _hit()) == pytest.approx(
+        R.move_mult(_side(), _side(), _hit()) * 1.5)
+
+
+def test_damage_talents():
+    me, foe = _side(type="Agressif"), _side(type="Défensif")
+    base = R.move_mult(me, foe, _hit(typ="Agressif", power=50))
+    assert R.move_mult(dict(me, talent="one_trick"), foe, _hit(typ="Agressif", power=50)) == pytest.approx(
+        base / R.STAB * 2)
+    assert R.move_mult(dict(me, talent="poke"), foe, _hit(typ="Agressif", power=50)) == pytest.approx(base * 1.5)
+    assert R.move_mult(dict(me, talent="poke"), foe, _hit(typ="Agressif", power=80)) == pytest.approx(base)
+    weak = _hit(typ=R.TYPES[(R.TYPES.index("Défensif") + 1) % 5])  # le type que Défensif bat
+    assert R.type_multiplier(weak["type"], "Défensif") < 1
+    assert R.move_mult(dict(me, talent="hors_meta"), foe, weak) == pytest.approx(R.move_mult(me, foe, weak) * 2)
+    strong = _hit(typ=R.TYPES[(R.TYPES.index("Défensif") - 1) % 5])
+    assert R.move_mult(me, dict(foe, talent="blind_pick"), strong) == pytest.approx(
+        R.move_mult(me, foe, strong) * 0.75)
+    assert R.move_mult(dict(me, talent="remontada"), foe, _hit(), hp_ratio=0.3) == pytest.approx(
+        R.move_mult(me, foe, _hit()) * 1.5)
+
+
+def test_stase_troll_and_life_steal():
+    nuke = _hit(power=150)
+    weak = _side(members={r: {"base": 10, "level": 5} for r in R.MEMBERS}, talent="stase")
+    strong = _side(members={r: {"base": 200, "level": 60} for r in R.MEMBERS}, moves=[nuke])
+    manche, log = _first_turn(strong, dict(weak, moves=[_hit(power=10)]))
+    assert manche["hp"][1] == 1 and any(x.get("talent") == "stase" for x in log)
+    # Troll : la plus lente passe quand même en premier avec une attaque de statut.
+    slow = _side(members={**_side()["members"], "Jungle": {"base": 10, "level": 5}}, talent="troll",
+                 moves=[_screech()])
+    fast = _side(members={**_side()["members"], "Jungle": {"base": 200, "level": 60}})
+    _, log = _first_turn(slow, fast)
+    assert next(x for x in log if x.get("move"))["who"] == "me"
+    # Vol de vie : un quart des dégâts.
+    manche, log = _first_turn(_side(talent="vol_de_vie"), _side(moves=[_hit(power=80)]))
+    assert any(x.get("talent") == "vol_de_vie" for x in log) or manche["hp"][0] == manche["max"][0]
+
+
+def test_the_wiki_lists_talent_families_and_drake_souls(client, db):
+    text = client.get("/kaizo/wiki/").content.decode()
+    for needle in ("Échanges de stats", "Âme infernale", "Drake hextech", "Contre-jeu", "tout donner"):
+        assert needle in text
+
+
+def test_old_talents_are_replaced_in_running_games(pool):
+    team = next(iter(pool["teams"]))
+    state = kaizo.make_state(pool, team, "vieux-talent", 2026)
+    state["me"]["talent"] = "sniper"
+    for t in state["world"]["teams"].values():
+        t["talent"] = "saison"
+    assert kaizo.migrate(state)
+    assert state["me"]["talent"] in R.TALENTS
+    assert all(t["talent"] in R.TALENTS for t in state["world"]["teams"].values())

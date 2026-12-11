@@ -63,6 +63,7 @@ def kaizo_home(request):
     ctx.update({
         "run": run, "state": state, "stage": kaizo.stage_label(stage) if stage else "Fin de l'année",
         "sheet": sheet, "sheet_total": sum(m["value"] for m in sheet), "identity_pct": R.IDENTITY_PCT,
+        "stab_label": "×2" if me.get("talent") == "one_trick" else "×1.5",
         "me": me, "talent": R.TALENTS.get(me["talent"], {}), "planned": planned,
         "identity": R.identity_info(me.get("identity") or ""), "patch": state.get("patch"),
         "patch_text": R.patch_text(state.get("patch")), "next_learn": kaizo.next_learn_level(state),
@@ -107,7 +108,12 @@ def kaizo_wiki(request):
     icons = kaizo.item_icons()
     equipment = [{"stat": R.STAT_LABELS[s], "icon": icons[s], "names": items_by_stat.get(s, [])} for s in R.STAT_LABELS]
     ctx = {
-        "type_rows": type_rows, "talents": R.TALENTS.values(),
+        "type_rows": type_rows,
+        "talent_groups": [{"name": label, "talents": [t for t in R.TALENTS.values() if t["family"] == fam]}
+                          for fam, label in R.TALENT_FAMILIES.items()],
+        "terrains": [{"name": R.TERRAINS[typ], "type": typ, "move": name} for name, typ in R.TERRAIN_MOVES],
+        "terrain_turns": R.TERRAIN_TURNS, "terrain_turns_long": R.TERRAIN_TURNS_LONG,
+        "drop_power_min": R.DROP_POWER_MIN, "drop_acc": R.DROP_ACC,
         "identities": [R.identity_info(k) for k in R.IDENTITIES],
         "effects": [{"id": k, **v} for k, v in R.EFFECTS.items()],
         "attacks": attacks, "boosts": boosts, "held": kaizo.held_catalog().values(),
@@ -252,6 +258,7 @@ def battle_payload(run: KaizoRun) -> dict:
         "me": {"name": run.team_name, "short": my_team["short"], "logo": logos.get(state["team"], ""),
                "type": me["type"], "talent": R.TALENTS.get(me["talent"], {}).get("name", ""),
                "talent_help": R.TALENTS.get(me["talent"], {}).get("text", ""),
+               "stab": "×2" if me.get("talent") == "one_trick" else "×1.5",
                "identity": R.identity_info(me.get("identity") or ""),
                "stages": (manche.get("stages") or [{}, {}])[0],
                "potions": me.get("potions") or {}, "potion_used": (manche.get("potion_used") or [False])[0],
@@ -268,6 +275,7 @@ def battle_payload(run: KaizoRun) -> dict:
                 "held": match["opp_side"].get("held", "") if match.get("opp_held_seen") else "",
                 "held_hidden": bool(match["opp_side"].get("held")) and not match.get("opp_held_seen")},
         "patch": state.get("patch"), "patch_text": R.patch_text(state.get("patch")),
+        "terrain": manche.get("terrain"),
         "wins": match["wins"], "bo": match["bo"], "manche_over": match.get("manche_over"),
         "round": kaizo.ROUND_LABELS.get(match.get("round") or "", ""), "phase": match["phase"],
     })

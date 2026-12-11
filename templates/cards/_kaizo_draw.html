@@ -8,11 +8,12 @@ Les stats d'abord (avec l'identité de jeu déjà comptée), les noms des joueur
   </div>
   <ol class="kz-draw-stats">
     {% for m in sheet %}
-    <li class="kz-draw-stat{% if m.nature == '+' %} is-up{% elif m.nature == '-' %} is-down{% endif %}">
+    <li class="kz-draw-stat{% if m.talent_x %}{% if m.talent_up %} is-up{% else %} is-down{% endif %}{% elif m.nature == '+' %} is-up{% elif m.nature == '-' %} is-down{% endif %}">
       <div class="kz-draw-label">
         <span class="kz-draw-long">{{ m.stat_label }}</span><abbr class="kz-draw-short" title="{{ m.stat_label }}">{{ m.stat_short }}</abbr>
-        {% if m.nature == '+' %}<span class="kz-nature is-up" title="Identité de jeu : +{{ identity_pct }} %">+{{ identity_pct }} %</span>
+        <span class="kz-draw-badges">{% if m.nature == '+' %}<span class="kz-nature is-up" title="Identité de jeu : +{{ identity_pct }} %">+{{ identity_pct }} %</span>
         {% elif m.nature == '-' %}<span class="kz-nature is-down" title="Identité de jeu : −{{ identity_pct }} %">−{{ identity_pct }} %</span>{% endif %}
+        {% if m.talent_x %}<span class="kz-nature {% if m.talent_up %}is-up{% else %}is-down{% endif %}" title="Talent {{ talent.name }}">{{ m.talent_x }}</span>{% endif %}</span>
       </div>
       <b class="kz-draw-value">{{ m.value }}</b>
       <span class="kz-draw-bar" aria-hidden="true">
@@ -32,7 +33,7 @@ Les stats d'abord (avec l'identité de jeu déjà comptée), les noms des joueur
   <ul class="kz-draw-moves" aria-label="Attaques">
     {% for m in me.moves %}
     <li><span class="kz-type" data-type="{{ m.type }}">{{ m.type }}</span> <b>{{ m.name }}</b>
-      <span class="small muted">{% if m.cat == "statut" %}{{ m.boost_text }}{% else %}{{ m.power }} · {{ m.acc }} %{% endif %}</span></li>
+      <span class="small muted">{% if m.terrain %}{{ m.terrain_text }}{% elif m.cat == "statut" %}{{ m.boost_text }}{% else %}{{ m.power }} · {{ m.acc }} %{% if m.effect %} · {{ m.effect_name }} {{ m.chance }} %{% endif %}{% if m.drop %} · {{ m.drop_text }}{% endif %}{% endif %}</span></li>
     {% endfor %}
   </ul>
 </section>

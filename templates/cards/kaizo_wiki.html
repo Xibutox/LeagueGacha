@@ -17,7 +17,7 @@
 </div>
 
 <nav class="kz-wiki-toc" aria-label="Sommaire du wiki">
-  <a href="#stats">Stats</a> <a href="#types">Types</a> <a href="#talents">Talents</a> <a href="#identites">Identités de jeu</a>
+  <a href="#stats">Stats</a> <a href="#types">Types</a> <a href="#talents">Talents</a> <a href="#terrains">Âmes de drake</a> <a href="#identites">Identités de jeu</a>
   <a href="#statuts">Statuts</a> <a href="#attaques">Attaques</a> <a href="#boosts">Boosts</a> <a href="#tenus">Objets tenus</a>
   <a href="#equipement">Équipement</a> <a href="#soins">Soins</a> <a href="#patchs">Patchs et événements</a>
 </nav>
@@ -40,8 +40,19 @@
 
 <section class="panel kz-wiki-section" id="talents">
   <h2>Talents</h2>
-  <p>Un talent par équipe, tiré au début de la partie. Il joue selon la situation.</p>
-  <dl class="kz-wiki-list">{% for t in talents %}<div data-kz-row><dt>{{ t.name }}</dt><dd>{{ t.text }}</dd></div>{% endfor %}</dl>
+  <p>Un talent par équipe, tiré au début de la partie, inspiré des talents de Pokémon : des effets francs, souvent à double tranchant. Celui de l'adversaire n'est pas affiché, mais il se trahit quand il agit.</p>
+  {% for g in talent_groups %}
+  <h3>{{ g.name }}</h3>
+  <dl class="kz-wiki-list">{% for t in g.talents %}<div data-kz-row><dt>{{ t.name }}</dt><dd>{{ t.text }}</dd></div>{% endfor %}</dl>
+  {% endfor %}
+</section>
+
+<section class="panel kz-wiki-section" id="terrains">
+  <h2>Âmes de drake (terrains)</h2>
+  <p>Une âme renforce un type : ses attaques font ×1,5, pour les deux équipes, pendant {{ terrain_turns }} tours ({{ terrain_turns_long }} avec Contrôle des objectifs). Une seule âme à la fois : la nouvelle remplace l'ancienne. On l'invoque avec un talent (au début de chaque manche) ou avec l'attaque de statut correspondante.</p>
+  <table class="kz-wiki-table"><thead><tr><th scope="col">Âme</th><th scope="col">Type renforcé</th><th scope="col">Attaque qui l'invoque</th></tr></thead><tbody>
+  {% for t in terrains %}<tr data-kz-row><td>{{ t.name }}</td><td><span class="kz-type" data-type="{{ t.type }}">{{ t.type }}</span></td><td>{{ t.move }}</td></tr>{% endfor %}
+  </tbody></table>
 </section>
 
 <section class="panel kz-wiki-section" id="identites">
@@ -59,6 +70,7 @@
 <section class="panel kz-wiki-section" id="attaques">
   <h2>Attaques</h2>
   <p>Leur puissance (10 à 150, surtout basse) et leur précision (surtout 85 % et plus) sont tirées pour chaque équipe à chaque partie. Les équipes apprennent de nouvelles attaques tous les 2 à 5 niveaux.</p>
+  <p>Certaines attaques sont des attaques « tout donner », comme Surchauffe ou Close Combat : au moins {{ drop_power_min }} de puissance et {{ drop_acc }} points de précision en plus, mais ton équipe perd ensuite des crans de stats (−2 sur la stat d'attaque utilisée, ou −1 sur les deux défenses, ou −1 en Vitesse). Avec le talent Contre-jeu, ces baisses deviennent des hausses.</p>
   <table class="kz-wiki-table"><thead><tr><th scope="col">Attaque</th><th scope="col">Type</th><th scope="col">Catégorie</th></tr></thead><tbody>
   {% for a in attacks %}<tr data-kz-row><td>{{ a.name }}</td><td><span class="kz-type" data-type="{{ a.type }}">{{ a.type }}</span></td><td>{{ a.cat|capfirst }}</td></tr>{% endfor %}
   </tbody></table>

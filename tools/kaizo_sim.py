@@ -66,9 +66,12 @@ def play_year(pool, team_id, seed):
                 best = max(potions, key=lambda p: R.POTIONS[p]["heal"])
                 kaizo.play(run, 0, potion=best)
                 continue
-            me = dict(kaizo.my_side(st, match["me_events"]), stages=(manche.get("stages") or [{}, {}])[0])
-            opp = dict(match["opp_side"], stages=(manche.get("stages") or [{}, {}])[1])
-            move = R.choose_attack(random.Random(guard), me, opp, match["phase"], 0.1, hp_ratio=ratio)
+            me = dict(kaizo.my_side(st, match["me_events"]), stages=(manche.get("stages") or [{}, {}])[0],
+                      status=(manche.get("status") or [None, None])[0], turn=manche.get("turn", 0))
+            opp = dict(match["opp_side"], stages=(manche.get("stages") or [{}, {}])[1],
+                       status=(manche.get("status") or [None, None])[1], turn=manche.get("turn", 0))
+            move = R.choose_attack(random.Random(guard), me, opp, match["phase"], 0.1, hp_ratio=ratio,
+                                   terrain=manche.get("terrain"))
             kaizo.play(run, move)
         elif st.get("mercato"):
             affordable = [i for i, o in enumerate(st["mercato"]) if o["price"] <= st["me"]["money"]]

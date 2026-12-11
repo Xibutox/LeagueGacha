@@ -99,42 +99,101 @@ def type_multiplier(attack_type: str, defender_type: str) -> float:
 
 
 # --------------------------------------------------------------------- Talents
+#: Les talents de Pokémon à la sauce LoL : des effets francs, souvent à
+#: double tranchant. family : le classement du wiki.
 TALENTS = {
-    "saison": {"name": "Machine de saison", "text": "+5 % à toutes les stats en saison régulière."},
-    "playoffs": {"name": "Joueurs de playoffs", "text": "+8 % en playoffs, −3 % en saison régulière."},
-    "inter": {"name": "Habitués de l'international", "text": "+6 % à toutes les stats aux internationaux."},
-    "premier_sang": {"name": "Premier sang", "text": "La première attaque de chaque manche frappe ×1,3."},
-    "remontada": {"name": "Remontada", "text": "+15 % d'attaque et d'attaque spéciale sous 25 % de PV."},
-    "tilt": {"name": "Tilt", "text": "−10 % de défenses après avoir perdu une manche du match."},
-    "eclair": {"name": "Éclair", "text": "+15 % de vitesse."},
-    "clutch": {"name": "Clutch", "text": "Coups critiques deux fois plus fréquents (12 %)."},
-    "regulier": {"name": "Régularité", "text": "Les dégâts varient de 0,95 à 1 au lieu de 0,85 à 1."},
-    "sniper": {"name": "Sniper", "text": "+10 points de précision sur toutes les attaques."},
+    # Échanges de stats : une stat doublée, une autre divisée par deux.
+    "hyper_carry": {"name": "Hyper carry", "family": "stats", "text": "Attaque ×2, mais Défense ×0,5."},
+    "burst": {"name": "Burst", "family": "stats", "text": "Attaque spéciale ×2, mais Défense spéciale ×0,5."},
+    "tank": {"name": "Tank", "family": "stats", "text": "Défense ×2, mais Attaque ×0,5."},
+    "mur_mr": {"name": "Mur de MR", "family": "stats", "text": "Défense spéciale ×2, mais Attaque spéciale ×0,5."},
+    "assassin": {"name": "Assassin", "family": "stats", "text": "Vitesse ×2 et Attaque ×1,5, mais Défense ×0,5."},
+    "scaling": {"name": "Scaling", "family": "stats",
+                "text": "Attaque et Attaque spéciale ×0,5 pendant les 2 premiers tours de chaque manche, ×1,5 ensuite."},
+    "rage": {"name": "Rage", "family": "stats",
+             "text": "Attaque et Attaque spéciale ×1,5 sous un statut (et la brûlure ne réduit plus les dégâts)."},
+    # Les âmes de drake : un terrain qui renforce un type, pour les deux équipes.
+    "ame_infernale": {"name": "Âme infernale", "family": "terrain", "terrain": "Agressif",
+                      "text": "Invoque l'âme infernale au début de chaque manche : attaques Agressif ×1,5 pendant 5 tours."},
+    "ame_nuages": {"name": "Âme des nuages", "family": "terrain", "terrain": "Macro",
+                   "text": "Invoque l'âme des nuages au début de chaque manche : attaques Macro ×1,5 pendant 5 tours."},
+    "ame_chemtech": {"name": "Âme chemtech", "family": "terrain", "terrain": "Mental",
+                     "text": "Invoque l'âme chemtech au début de chaque manche : attaques Mental ×1,5 pendant 5 tours."},
+    "ame_hextech": {"name": "Âme hextech", "family": "terrain", "terrain": "Mécanique",
+                    "text": "Invoque l'âme hextech au début de chaque manche : attaques Mécanique ×1,5 pendant 5 tours."},
+    "ame_montagne": {"name": "Âme de la montagne", "family": "terrain", "terrain": "Défensif",
+                     "text": "Invoque l'âme de la montagne au début de chaque manche : attaques Défensif ×1,5 pendant 5 tours."},
+    "controle_objectifs": {"name": "Contrôle des objectifs", "family": "terrain",
+                           "text": "Les âmes de drake que l'équipe invoque durent 8 tours au lieu de 5."},
+    # Statuts et changements de stats.
+    "purification": {"name": "Purification", "family": "changements",
+                     "text": "Immunisée contre tous les statuts, confusion comprise."},
+    "tenacite": {"name": "Ténacité", "family": "changements", "text": "L'adversaire ne peut pas baisser ses stats."},
+    "contre_jeu": {"name": "Contre-jeu", "family": "changements",
+                   "text": "Tous ses changements de stats sont inversés : une baisse devient une hausse, et l'inverse."},
+    "boule_de_neige": {"name": "Boule de neige", "family": "changements",
+                       "text": "Tous ses changements de stats comptent double."},
+    "jouer_son_jeu": {"name": "Jouer son jeu", "family": "changements",
+                      "text": "Ignore les changements de stats de l'adversaire, en attaque comme en défense."},
+    "revanche": {"name": "Esprit de revanche", "family": "changements",
+                 "text": "Quand l'adversaire baisse une de ses stats : +2 en Attaque et en Attaque spéciale."},
+    "aura": {"name": "Aura de champion", "family": "changements",
+             "text": "Au début de chaque manche, baisse d'un cran la meilleure stat d'attaque adverse."},
+    "tempo": {"name": "Tempo", "family": "changements", "text": "+1 en Vitesse à la fin de chaque tour."},
+    "lunatique": {"name": "Joueur lunatique", "family": "changements",
+                  "text": "À la fin de chaque tour : +2 sur une stat au hasard, −1 sur une autre."},
+    # Précision.
+    "oeil_lynx": {"name": "Œil de lynx", "family": "precision", "text": "Précision des attaques ×1,3."},
+    "pile_ou_face": {"name": "Pile ou face", "family": "precision", "text": "Dégâts ×1,5, mais précision ×0,8."},
+    "corps_a_corps": {"name": "Corps à corps", "family": "precision",
+                      "text": "Toutes les attaques touchent, les siennes comme celles de l'adversaire."},
+    # Dégâts.
+    "one_trick": {"name": "One-trick", "family": "degats",
+                  "text": "Les attaques de son type font ×2 au lieu de ×1,5."},
+    "poke": {"name": "Poke", "family": "degats", "text": "Les attaques de puissance 60 ou moins font ×1,5."},
+    "force_brute": {"name": "Force brute", "family": "degats",
+                    "text": "Les attaques à effet secondaire font ×1,3, mais l'effet ne se déclenche plus."},
+    "hors_meta": {"name": "Hors méta", "family": "degats", "text": "Les attaques pas très efficaces font ×2."},
+    "blind_pick": {"name": "Blind pick", "family": "degats", "text": "Subit ×0,75 des attaques super efficaces."},
+    "remontada": {"name": "Remontada", "family": "degats", "text": "Dégâts ×1,5 sous un tiers de ses PV."},
+    "clutch": {"name": "Clutch", "family": "degats",
+               "text": "Coups critiques deux fois plus fréquents, et ×2,25 au lieu de ×1,5."},
+    "vol_de_vie": {"name": "Vol de vie", "family": "degats", "text": "Récupère un quart des dégâts qu'elle inflige."},
+    # Divers.
+    "stase": {"name": "Stase", "family": "divers",
+              "text": "PV pleins, elle survit à n'importe quel coup avec 1 PV."},
+    "barriere": {"name": "Barrière", "family": "divers",
+                 "text": "Ne subit que les dégâts des attaques : ni poison, ni brûlure, ni objet."},
+    "troll": {"name": "Troll", "family": "divers", "text": "Ses attaques de statut passent toujours en premier."},
 }
+TALENT_FAMILIES = {"stats": "Échanges de stats", "terrain": "Âmes de drake (terrains)",
+                   "changements": "Statuts et changements de stats", "precision": "Précision",
+                   "degats": "Dégâts", "divers": "Divers"}
+
+#: Les échanges fixes : {talent: {stat: multiplicateur}}.
+TALENT_STATS = {"hyper_carry": {"atk": 2, "def": 0.5}, "burst": {"spa": 2, "spd": 0.5},
+                "tank": {"def": 2, "atk": 0.5}, "mur_mr": {"spd": 2, "spa": 0.5}, "assassin": {"spe": 2, "atk": 1.5, "def": 0.5}}
+
+#: Les terrains (âmes de drake) : type renforcé ×1,5, pendant 5 tours.
+TERRAINS = {"Agressif": "Âme infernale", "Macro": "Âme des nuages", "Mental": "Âme chemtech",
+            "Mécanique": "Âme hextech", "Défensif": "Âme de la montagne"}
+TERRAIN_MULT = 1.5
+TERRAIN_TURNS, TERRAIN_TURNS_LONG = 5, 8
 
 
-def talent_mods(talent: str, phase: str, hp_ratio: float = 1.0, lost_manche: bool = False) -> dict:
+def talent_mods(talent: str, phase: str = "regular", hp_ratio: float = 1.0, lost_manche: bool = False,
+                status: str | None = None, turn: int = 99) -> dict:
     """{stat: multiplicateur} du talent dans cette situation."""
     m = {s: 1.0 for s in STAT_LABELS}
-
-    def all_(x):
-        for s in m:
-            m[s] *= x
-
-    if talent == "saison":
-        all_(1.05 if phase == "regular" else 1.0)
-    elif talent == "playoffs":
-        all_(1.08 if phase == "playoffs" else 0.97 if phase == "regular" else 1.0)
-    elif talent == "inter":
-        all_(1.06 if phase == "intl" else 1.0)
-    elif talent == "remontada" and hp_ratio < 0.25:
-        m["atk"] *= 1.15
-        m["spa"] *= 1.15
-    elif talent == "tilt" and lost_manche:
-        m["def"] *= 0.9
-        m["spd"] *= 0.9
-    elif talent == "eclair":
-        m["spe"] *= 1.15
+    for stat, x in TALENT_STATS.get(talent, {}).items():
+        m[stat] *= x
+    if talent == "scaling":
+        x = 0.5 if turn < 2 else 1.5
+        m["atk"] *= x
+        m["spa"] *= x
+    elif talent == "rage" and status:
+        m["atk"] *= 1.5
+        m["spa"] *= 1.5
     return m
 
 
@@ -256,8 +315,34 @@ BOOST_MOVES = [
     ("Ralentir le jeu", "Défensif", "opp", {"spe": -1}), ("Peel collectif", "Défensif", "self",
                                                            {"def": 1, "spd": 1}),
 ]
-#: La part des attaques de boost parmi celles tirées au sort.
+#: La part des attaques de statut (boosts et âmes de drake) parmi celles tirées au sort.
 BOOST_SHARE = 0.25
+
+#: Les attaques qui invoquent une âme de drake (un terrain), une par type.
+TERRAIN_MOVES = [("Drake infernal", "Agressif"), ("Drake des nuages", "Macro"), ("Drake chemtech", "Mental"),
+                 ("Drake hextech", "Mécanique"), ("Drake de la montagne", "Défensif")]
+
+
+def terrain_text(typ: str, turns: int = 5) -> str:
+    return f"{TERRAINS[typ]} : attaques {typ} ×1,5 pendant {turns} tours"
+
+
+def make_terrain_move(entry: tuple) -> dict:
+    name, typ = entry
+    return {"name": name, "type": typ, "cat": "statut", "power": 0, "acc": 100, "terrain": typ,
+            "terrain_text": terrain_text(typ)}
+
+
+#: Les attaques « tout donner » (Surchauffe, Close Combat) : plus fortes et
+#: plus précises, mais elles baissent les stats de l'équipe qui les lance.
+DROP_SHARE = 0.12
+DROP_POWER = 1.5
+DROP_POWER_MIN = 90
+DROP_ACC = 10
+
+
+def drop_text(drop: dict) -> str:
+    return "puis " + ", ".join(f"−{abs(n)} {STAT_SHORT[s]}" for s, n in drop.items())
 
 
 def boost_text(boost: dict) -> str:
@@ -303,8 +388,9 @@ def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: 
     if boost is None:
         boost = rng.random() < BOOST_SHARE
     if boost:
-        pool = [b for b in BOOST_MOVES if b[0] not in exclude] or BOOST_MOVES
-        return make_boost(rng, rng.choice(pool))
+        pool = [b for b in BOOST_MOVES + TERRAIN_MOVES if b[0] not in exclude] or BOOST_MOVES
+        entry = rng.choice(pool)
+        return make_terrain_move(entry) if len(entry) == 2 else make_boost(rng, entry)
     pool = [a for a in ATTACKS if a[0] not in exclude]
     if team_type and (same_type is not None or same_type_chance is not None):
         if same_type is None:
@@ -321,6 +407,13 @@ def roll_attack(rng: random.Random, exclude: set[str] = frozenset(), team_type: 
         move["chance"] = rng.choice(EFFECT_CHANCES)
         move["power"] = max(POWER_MIN, 5 * round(move["power"] * EFFECT_POWER / 5))
         move["acc"] = max(ACC_MIN - 10, move["acc"] - EFFECT_ACC)
+    elif rng.random() < DROP_SHARE / (1 - EFFECT_SHARE):
+        # Tout donner : la stat d'attaque −2, ou les deux défenses −1, ou la vitesse −1.
+        attack_stat = "atk" if cat == "physique" else "spa"
+        move["drop"] = rng.choice([{attack_stat: -2}, {"def": -1, "spd": -1}, {"spe": -1}])
+        move["drop_text"] = drop_text(move["drop"])
+        move["power"] = min(POWER_MAX, max(DROP_POWER_MIN, 5 * round(move["power"] * DROP_POWER / 5)))
+        move["acc"] = min(100, move["acc"] + DROP_ACC)
     return move
 
 
@@ -501,14 +594,16 @@ CRIT_MULT = 1.5
 STAB = 1.5
 
 
-def battle_stats(side: dict, phase: str, hp_ratio: float = 1.0, lost_manche: bool = False) -> dict:
+def battle_stats(side: dict, phase: str, hp_ratio: float = 1.0, lost_manche: bool = False,
+                 stages: bool = True) -> dict:
     """Les 6 stats d'un camp pour ce combat : niveau de chaque membre,
     objets, événements et talent.
 
     side : {"members": {poste: {"base", "level"}}, "items": {poste: objet},
             "events": {poste: [nom, %]}, "talent"}"""
     out = {}
-    talent = talent_mods(side.get("talent", ""), phase, hp_ratio, lost_manche)
+    talent = talent_mods(side.get("talent", ""), phase, hp_ratio, lost_manche, side.get("status"),
+                         side.get("turn", 99))
     _, up, down = IDENTITIES.get(side.get("identity") or "", ("", "", ""))
     patch = (side.get("patch") or {}).get("buffs") or {}
     for member, info in side["members"].items():
@@ -534,7 +629,7 @@ def battle_stats(side: dict, phase: str, hp_ratio: float = 1.0, lost_manche: boo
     if side.get("boosted"):  # Vulné-Assurance déclenchée
         out["atk"] *= 2
         out["spa"] *= 2
-    for stat, n in (side.get("stages") or {}).items():
+    for stat, n in ((side.get("stages") or {}).items() if stages else ()):
         if n:
             out[stat] *= stage_mult(n)
     return out
@@ -545,17 +640,64 @@ def team_level(side: dict) -> float:
     return sum(levels) / len(levels)
 
 
-def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase: str, *, first_strike=False,
-           hp_ratio=1.0, lost_manche=False, crit_roll=None) -> dict:
-    """Une attaque : {"hit", "dmg", "crit", "eff", "stab"}."""
-    a_stats = battle_stats(attacker, phase, hp_ratio, lost_manche)
-    d_stats = battle_stats(defender, phase, 1.0, defender.get("lost_manche", False))
-    acc = move["acc"] + (10 if attacker.get("talent") == "sniper" else 0)
+def accuracy(attacker: dict, defender: dict, move: dict) -> float | None:
+    """La précision d'une attaque, talents et objets compris ; None : elle touche à coup sûr."""
+    if "corps_a_corps" in (attacker.get("talent"), defender.get("talent")):
+        return None
+    acc = move["acc"]
+    if attacker.get("talent") == "oeil_lynx":
+        acc *= 1.3
+    elif attacker.get("talent") == "pile_ou_face":
+        acc *= 0.8
     if held(attacker) == "lentille_zoom" and attacker.get("second"):
         acc *= 1.2
     elif held(attacker) == "lentille_large":
         acc *= 1.1
-    if rng.random() * 100 >= acc:
+    return acc
+
+
+def _hits(rng: random.Random, attacker: dict, defender: dict, move: dict) -> bool:
+    acc = accuracy(attacker, defender, move)
+    return acc is None or rng.random() * 100 < acc
+
+
+def move_mult(attacker: dict, defender: dict, move: dict, hp_ratio: float = 1.0, terrain: dict | None = None) -> float:
+    """Tout ce qui multiplie les dégâts d'une attaque, hors hasard et coup
+    critique : type de l'équipe, efficacité, talents, terrain et objets."""
+    talent, d_talent = attacker.get("talent"), defender.get("talent")
+    eff = type_multiplier(move["type"], defender.get("type"))
+    x = eff
+    if move["type"] == attacker.get("type"):
+        x *= 2 if talent == "one_trick" else STAB
+    if terrain and terrain.get("type") == move["type"]:
+        x *= TERRAIN_MULT
+    if talent == "pile_ou_face":
+        x *= 1.5
+    elif talent == "poke" and move["power"] <= 60:
+        x *= 1.5
+    elif talent == "force_brute" and move.get("effect"):
+        x *= 1.3
+    elif talent == "hors_meta" and eff < 1:
+        x *= 2
+    elif talent == "remontada" and hp_ratio <= 1 / 3:
+        x *= 1.5
+    if d_talent == "blind_pick" and eff > 1:
+        x *= 0.75
+    if held(attacker) == "orbe_vie":
+        x *= 1.3
+    if held(attacker) == "ceinture_pro" and eff > 1:
+        x *= 1.2
+    return x
+
+
+def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase: str, *, first_strike=False,
+           hp_ratio=1.0, lost_manche=False, crit_roll=None, terrain=None) -> dict:
+    """Une attaque : {"hit", "dmg", "crit", "eff", "stab"}."""
+    # Jouer son jeu : on ignore les changements de stats de l'adversaire.
+    a_stats = battle_stats(attacker, phase, hp_ratio, lost_manche, stages=defender.get("talent") != "jouer_son_jeu")
+    d_stats = battle_stats(defender, phase, 1.0, defender.get("lost_manche", False),
+                           stages=attacker.get("talent") != "jouer_son_jeu")
+    if not _hits(rng, attacker, defender, move):
         return {"hit": False, "dmg": 0, "crit": False, "eff": 1.0, "stab": False}
     physical = move["cat"] == "physique"
     a = a_stats["atk" if physical else "spa"]
@@ -564,29 +706,25 @@ def damage(rng: random.Random, attacker: dict, defender: dict, move: dict, phase
     base = ((2 * level / 5 + 2) * move["power"] * a / d) / 50 + 2
     stab = move["type"] == attacker.get("type")
     eff = type_multiplier(move["type"], defender.get("type"))
-    low = 0.95 if attacker.get("talent") == "regulier" else 0.85
-    chance = CRIT_CHANCE * (2 if attacker.get("talent") == "clutch" else 1) \
-        * (2 if held(attacker) == "griffe_rasoir" else 1)
+    clutch = attacker.get("talent") == "clutch"
+    chance = CRIT_CHANCE * (2 if clutch else 1) * (2 if held(attacker) == "griffe_rasoir" else 1)
     crit = (rng.random() < chance) if crit_roll is None else crit_roll
-    value = base * (STAB if stab else 1) * eff * rng.uniform(low, 1.0) * (CRIT_MULT if crit else 1)
-    if first_strike and attacker.get("talent") == "premier_sang":
-        value *= 1.3
-    if physical and attacker.get("status") == "brulure":
+    value = base * move_mult(attacker, defender, move, hp_ratio, terrain) * rng.uniform(0.85, 1.0)
+    if crit:
+        value *= 2.25 if clutch else CRIT_MULT
+    if physical and attacker.get("status") == "brulure" and attacker.get("talent") != "rage":
         value *= 0.5
-    if held(attacker) == "orbe_vie":
-        value *= 1.3
-    if held(attacker) == "ceinture_pro" and eff > 1:
-        value *= 1.2
     return {"hit": True, "dmg": max(1, int(value)), "crit": crit, "eff": eff, "stab": stab}
 
 
 def choose_attack(rng: random.Random, attacker: dict, defender: dict, phase: str, noise: float = 0.35,
-                  hp_ratio: float = 1.0) -> int:
+                  hp_ratio: float = 1.0, terrain: dict | None = None) -> int:
     """L'IA : l'attaque aux meilleurs dégâts attendus (puissance × précision
-    × STAB × type × rapport des stats), avec une part de hasard. Un boost
-    vaut le coup tôt dans la manche, tant que l'étage n'est pas déjà haut."""
+    × rapport des stats × multiplicateurs), avec une part de hasard. Un boost
+    ou une âme de drake vaut le coup tôt dans la manche."""
     a_stats = battle_stats(attacker, phase)
     d_stats = battle_stats(defender, phase)
+    talent = attacker.get("talent")
     values = []
     for move in attacker["moves"]:
         if move.get("cat") == "statut":
@@ -594,21 +732,33 @@ def choose_attack(rng: random.Random, attacker: dict, defender: dict, phase: str
             continue
         physical = move["cat"] == "physique"
         ratio = a_stats["atk" if physical else "spa"] / d_stats["def" if physical else "spd"]
-        value = (move["power"] * move["acc"] / 100 * ratio * type_multiplier(move["type"], defender["type"])
-                 * (STAB if move["type"] == attacker["type"] else 1))
-        if move.get("effect") and not (defender.get("status") and move["effect"] != "confusion"):
+        acc = accuracy(attacker, defender, move)
+        value = move["power"] * min(100, 100 if acc is None else acc) / 100 * ratio \
+            * move_mult(attacker, defender, move, hp_ratio, terrain)
+        if (move.get("effect") and talent != "force_brute" and defender.get("talent") != "purification"
+                and not (defender.get("status") and move["effect"] != "confusion")):
             value *= 1 + move["chance"] / 100 * 1.5  # un statut vaut bien quelques dégâts
+        if move.get("drop"):
+            value *= 1.3 if talent == "contre_jeu" else 0.9
         values.append(value)
     best_damage = max([v for v in values if v is not None] or [1.0])
     best, best_value = 0, -1.0
     for i, move in enumerate(attacker["moves"]):
         value = values[i]
-        if value is None:
+        if value is None and move.get("terrain"):
+            typed = sum(1 for m in attacker["moves"] if m.get("cat") != "statut" and m["type"] == move["terrain"])
+            active = terrain and terrain.get("type") == move["terrain"]
+            value = 0.0 if active or not typed else best_damage * 0.3 * min(typed, 2) * hp_ratio
+        elif value is None:
             boost = move["boost"]
-            stages = (attacker if boost["target"] == "self" else defender).get("stages") or {}
-            room = sum(max(0, 2 - abs(stages.get(s, 0))) for s in boost["stats"])
+            target = attacker if boost["target"] == "self" else defender
+            stages = target.get("stages") or {}
+            room = sum(max(0, 2 - abs(stages.get(st, 0))) for st in boost["stats"])
             # Utile si l'étage est encore bas et qu'on a le temps d'en profiter.
             value = best_damage * 0.45 * min(room, 2) * hp_ratio * move["acc"] / 100
+            if (boost["target"] == "self" and talent == "contre_jeu") or (
+                    boost["target"] == "opp" and defender.get("talent") in ("tenacite", "contre_jeu", "revanche")):
+                value = 0.0  # se retournerait contre elle
         value *= 1 + rng.uniform(-noise, noise)
         if value > best_value:
             best, best_value = i, value
@@ -671,9 +821,11 @@ def _can_act(rng: random.Random, manche: dict, i: int, side: dict, phase: str, l
     return True
 
 
-def _inflict(rng: random.Random, manche: dict, move: dict, target: int) -> str | None:
+def _inflict(rng: random.Random, manche: dict, move: dict, target: int, sides: list | None = None) -> str | None:
     effect = move.get("effect")
     if not effect or manche["hp"][target] <= 0 or rng.random() * 100 >= move.get("chance", 0):
+        return None
+    if sides and (sides[1 - target].get("talent") == "force_brute" or sides[target].get("talent") == "purification"):
         return None
     if effect == "confusion":
         confusion = manche.setdefault("confusion", [0, 0])
@@ -712,26 +864,93 @@ def _hurt(manche: dict, i: int, amount: int) -> int:
     return amount
 
 
-def _apply_boost(manche: dict, sides: list, who: int, move: dict, used: list) -> tuple[int, dict, list]:
-    """Une attaque de statut : les étages réellement changés (bornés à ±6),
-    et les lignes d'objets qu'elle déclenche (Poudre Blanche)."""
-    boost = move["boost"]
-    target = who if boost["target"] == "self" else 1 - who
+def _talent_event(i: int, talent: str, text: str, **extra) -> dict:
+    return {"who": "me" if i == 0 else "opp", "event": "talent", "talent": talent, "text": text, **extra}
+
+
+def _stage_text(changed: dict) -> str:
+    return ", ".join(f"{'+' if n > 0 else '−'}{abs(n)} {STAT_SHORT[st]}" for st, n in changed.items())
+
+
+def _change_stages(manche: dict, sides: list, target: int, changes: dict, by_opponent: bool,
+                   used: list) -> tuple[dict, list]:
+    """Change les étages d'un camp (bornés à ±6), talents et Poudre Blanche
+    compris. Renvoie les changements réels et les lignes de journal qu'ils
+    déclenchent."""
+    talent = sides[target].get("talent")
+    after = []
+    changes = dict(changes)
+    if by_opponent and talent == "tenacite" and any(n < 0 for n in changes.values()):
+        changes = {st: n for st, n in changes.items() if n > 0}
+        after.append(_talent_event(target, "tenacite", "garde ses stats grâce à sa Ténacité."))
+    if talent == "contre_jeu":
+        changes = {st: -n for st, n in changes.items()}
+    elif talent == "boule_de_neige":
+        changes = {st: 2 * n for st, n in changes.items()}
     stages = manche["stages"][target]
     changed = {}
-    for stat, n in boost["stats"].items():
+    for stat, n in changes.items():
         new = max(-STAGE_MAX, min(STAGE_MAX, stages.get(stat, 0) + n))
         if new != stages.get(stat, 0):
             changed[stat] = new - stages.get(stat, 0)
             stages[stat] = new
-    after = []
-    if (any(n < 0 for n in changed.values()) and held(sides[target]) == "poudre_blanche"
-            and "poudre_blanche" not in used[target]):
+    dropped = any(n < 0 for n in changed.values())
+    if dropped and held(sides[target]) == "poudre_blanche" and "poudre_blanche" not in used[target]:
         used[target].append("poudre_blanche")
         for stat in list(stages):
             stages[stat] = max(0, stages[stat])
         after.append(_held_event(target, "poudre_blanche", "annule les baisses de stats grâce à sa Poudre Blanche."))
+    if dropped and by_opponent and talent == "revanche":
+        gained, more = _change_stages(manche, sides, target, {"atk": 2, "spa": 2}, False, used)
+        if gained:
+            after.append(_talent_event(target, "revanche", f"s'énerve (Esprit de revanche) : {_stage_text(gained)}.",
+                                       boost=gained))
+        after.extend(more)
+    return changed, after
+
+
+def _apply_boost(manche: dict, sides: list, who: int, move: dict, used: list) -> tuple[int, dict, list]:
+    """Une attaque de statut : la cible, les étages réellement changés et les
+    lignes que cela déclenche (talents, Poudre Blanche)."""
+    boost = move["boost"]
+    target = who if boost["target"] == "self" else 1 - who
+    changed, after = _change_stages(manche, sides, target, boost["stats"], target != who, used)
     return target, changed, after
+
+
+def _set_terrain(manche: dict, side: dict, typ: str) -> dict | None:
+    """Invoque une âme de drake ; None si elle est déjà là."""
+    current = manche.get("terrain")
+    if current and current["type"] == typ:
+        return None
+    turns = TERRAIN_TURNS_LONG if side.get("talent") == "controle_objectifs" else TERRAIN_TURNS
+    manche["terrain"] = {"type": typ, "turns": turns, "name": TERRAINS[typ]}
+    return manche["terrain"]
+
+
+def _start_of_manche(rng: random.Random, manche: dict, sides: list, order: list, used: list, note) -> None:
+    """Les talents qui agissent à l'entrée : âmes de drake (la plus lente
+    l'emporte, comme dans Pokémon) et Aura de champion."""
+    for i in order:
+        info = TALENTS.get(sides[i].get("talent") or "", {})
+        if info.get("terrain"):
+            terrain = _set_terrain(manche, sides[i], info["terrain"])
+            if terrain:
+                note(_talent_event(i, sides[i]["talent"],
+                                   f"invoque l'{terrain_text(terrain['type'], terrain['turns'])}.",
+                                   terrain=terrain["type"]))
+    for i in order:
+        if sides[i].get("talent") != "aura":
+            continue
+        foe = battle_stats(sides[1 - i], "regular", stages=False)
+        stat = "atk" if foe["atk"] >= foe["spa"] else "spa"
+        changed, after = _change_stages(manche, sides, 1 - i, {stat: -1}, True, used)
+        line = _talent_event(i, "aura", f"impose son Aura de champion : {STAT_SHORT[stat]} adverse −1."
+                             if changed else "impose son Aura de champion… sans effet.")
+        line["boost"], line["boost_target"] = changed, "me" if i == 1 else "opp"
+        note(line)
+        for extra in after:
+            note(extra)
 
 
 def use_potion(manche: dict, side: dict, i: int, potion: str) -> dict:
@@ -762,13 +981,14 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
     lock = manche.setdefault("lock", [None, None])
     boosted = manche.setdefault("boosted", [False, False])
     stages = manche.setdefault("stages", [{}, {}])
-    sides = [dict(me, status=status[0], boosted=boosted[0], stages=stages[0]),
-             dict(opp, status=status[1], boosted=boosted[1], stages=stages[1])]
+    turn = manche["turn"]
+    sides = [dict(me, status=status[0], boosted=boosted[0], stages=stages[0], turn=turn),
+             dict(opp, status=status[1], boosted=boosted[1], stages=stages[1], turn=turn)]
     # Les objets Choix bloquent sur la première attaque de la manche.
     if lock[0] is not None:
         my_move = lock[0]
     opp_move = lock[1] if lock[1] is not None else choose_attack(
-        rng, sides[1], sides[0], phase, hp_ratio=manche["hp"][1] / manche["max"][1])
+        rng, sides[1], sides[0], phase, hp_ratio=manche["hp"][1] / manche["max"][1], terrain=manche.get("terrain"))
     for i, move in ((0, None if potion else my_move), (1, opp_move)):
         if move is not None and held(sides[i]) in CHOICE and lock[i] is None:
             lock[i] = move
@@ -778,23 +998,31 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
         line["hp"] = list(manche["hp"])
         log.append(line)
 
+    speed_me, speed_opp = _speed(sides[0], phase, manche, 0), _speed(sides[1], phase, manche, 1)
+    if turn == 0:
+        by_speed = [0, 1] if speed_me >= speed_opp else [1, 0]
+        _start_of_manche(rng, manche, sides, by_speed, used, note)
+        speed_me, speed_opp = _speed(sides[0], phase, manche, 0), _speed(sides[1], phase, manche, 1)
+
     if potion:
         note(use_potion(manche, sides[0], 0, potion))
 
-    # L'ordre : la vitesse, sauf Vive Griffe (une chance sur 5) et Ralentiqueue.
+    moves = [me["moves"][my_move], opp["moves"][opp_move]]
+    # L'ordre : la vitesse, sauf Troll (statut en premier), Vive Griffe (une
+    # chance sur 5) et Ralentiqueue.
     priority = [0, 0]
     for i in (0, 1):
-        if held(sides[i]) == "vive_griffe" and rng.random() < 0.2:
+        if sides[i].get("talent") == "troll" and moves[i].get("cat") == "statut" and not (i == 0 and potion):
+            priority[i] = 2
+        elif held(sides[i]) == "vive_griffe" and rng.random() < 0.2:
             priority[i] = 1
             note(_held_event(i, "vive_griffe", "attaque en premier grâce à sa Vive Griffe !"))
         elif held(sides[i]) == "ralentiqueue":
             priority[i] = -1
-    speed_me, speed_opp = _speed(sides[0], phase, manche, 0), _speed(sides[1], phase, manche, 1)
     if priority[0] != priority[1]:
         order = [0, 1] if priority[0] > priority[1] else [1, 0]
     else:
         order = [0, 1] if speed_me > speed_opp or (speed_me == speed_opp and rng.random() < 0.5) else [1, 0]
-    moves = [me["moves"][my_move], opp["moves"][opp_move]]
 
     for position, who in enumerate(order):
         target = 1 - who
@@ -811,8 +1039,14 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
             continue
         if moves[who].get("cat") == "statut":
             move = moves[who]
-            hit = move["boost"]["target"] == "self" or rng.random() * 100 < move["acc"] + (
-                10 if sides[who].get("talent") == "sniper" else 0)
+            if move.get("terrain"):
+                terrain = _set_terrain(manche, sides[who], move["terrain"])
+                note({"who": name, "move": move["name"], "type": move["type"], "hit": True, "dmg": 0, "crit": False,
+                      "eff": 1.0, "stab": False, "status_move": True, "terrain": move["terrain"],
+                      "text": (f"invoque l'{terrain_text(terrain['type'], terrain['turns'])}." if terrain
+                               else f"tente {move['name']}… mais l'âme est déjà là.")})
+                continue
+            hit = move["boost"]["target"] == "self" or _hits(rng, sides[who], sides[target], move)
             if not hit:
                 note({"who": name, "move": move["name"], "type": move["type"], "hit": False, "dmg": 0,
                       "crit": False, "eff": 1.0, "stab": False, "status_move": True})
@@ -829,11 +1063,15 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
         defender = dict(sides[target], lost_manche=manche["lost"][target], status=status[target],
                         boosted=boosted[target])
         result = damage(rng, attacker, defender, moves[who], phase, first_strike=not manche["first"][who],
-                        hp_ratio=manche["hp"][who] / manche["max"][who], lost_manche=manche["lost"][who])
+                        hp_ratio=manche["hp"][who] / manche["max"][who], lost_manche=manche["lost"][who],
+                        terrain=manche.get("terrain"))
         manche["first"][who] = True
         after = []  # les objets déclenchés par ce coup, écrits après lui
         dmg = result["dmg"]
-        if (dmg >= manche["hp"][target] and manche["hp"][target] == manche["max"][target]
+        if (dmg >= manche["hp"][target] == manche["max"][target] > 1 and sides[target].get("talent") == "stase"):
+            dmg = manche["hp"][target] - 1
+            after.append(_talent_event(target, "stase", "se met en Stase et tient bon avec 1 PV !"))
+        elif (dmg >= manche["hp"][target] and manche["hp"][target] == manche["max"][target]
                 and held(sides[target]) == "ceinture_force" and "ceinture_force" not in used[target]):
             dmg = manche["hp"][target] - 1
             used[target].append("ceinture_force")
@@ -843,7 +1081,16 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
             after.append(_held_event(target, "bandeau", "tient bon avec 1 PV grâce à son Bandeau !"))
         result["dmg"] = dmg
         manche["hp"][target] = max(0, manche["hp"][target] - dmg)
-        inflicted = _inflict(rng, manche, moves[who], target) if result["hit"] else None
+        inflicted = _inflict(rng, manche, moves[who], target, sides) if result["hit"] else None
+        drop = {}
+        if result["hit"] and moves[who].get("drop") and manche["hp"][who] > 0:
+            # Tout donner : l'équipe qui attaque baisse ses propres stats.
+            drop, more = _change_stages(manche, sides, who, moves[who]["drop"], False, used)
+            after.extend(more)
+        if result["hit"] and dmg > 0 and sides[who].get("talent") == "vol_de_vie" and manche["hp"][who] > 0:
+            healed = _heal(manche, who, max(1, dmg // 4), sides[who])
+            if healed:
+                after.insert(0, _talent_event(who, "vol_de_vie", f"récupère {healed} PV (Vol de vie).", heal=healed))
         if inflicted and held(sides[target]) == "baie_prine" and "baie_prine" not in used[target]:
             used[target].append("baie_prine")
             if inflicted == "confusion":
@@ -852,17 +1099,18 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
                 status[target] = None
             after.append(_held_event(target, "baie_prine", "mange sa Baie Prine et se soigne !"))
         note({"who": name, "move": moves[who]["name"], "type": moves[who]["type"], **result,
-              **({"inflict": inflicted} if inflicted else {})})
+              **({"inflict": inflicted} if inflicted else {}), **({"drop": drop} if drop else {})})
         if result["hit"]:
             if held(sides[who]) == "grelot_coque" and dmg > 0 and manche["hp"][who] > 0:
                 healed = _heal(manche, who, max(1, dmg // 8), sides[who])
                 if healed:
                     after.append(_held_event(who, "grelot_coque", f"récupère {healed} PV grâce au Grelot Coque.",
                                              heal=healed))
-            if held(sides[who]) == "orbe_vie":
+            if held(sides[who]) == "orbe_vie" and sides[who].get("talent") != "barriere":
                 lost = _hurt(manche, who, manche["max"][who] // 10)
                 after.append(_held_event(who, "orbe_vie", f"perd {lost} PV à cause de l'Orbe Vie.", dmg=lost))
-            if held(sides[target]) == "casque_brut" and moves[who]["cat"] == "physique":
+            if (held(sides[target]) == "casque_brut" and moves[who]["cat"] == "physique"
+                    and sides[who].get("talent") != "barriere"):
                 lost = _hurt(manche, who, manche["max"][who] // 6)
                 after.append(_held_event(target, "casque_brut",
                                          f"blesse l'attaquant avec son Casque Brut ({lost} PV).", dmg=lost,
@@ -887,7 +1135,7 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
         if manche["hp"][i] <= 0 or manche["hp"][1 - i] <= 0:
             continue
         who = "me" if i == 0 else "opp"
-        if status[i] in ("poison", "brulure"):
+        if status[i] in ("poison", "brulure") and sides[i].get("talent") != "barriere":
             dmg = max(1, manche["max"][i] // (8 if status[i] == "poison" else 16))
             manche["hp"][i] = max(0, manche["hp"][i] - dmg)
             note({"who": who, "event": status[i], "dmg": dmg})
@@ -896,13 +1144,41 @@ def play_turn(rng: random.Random, manche: dict, me: dict, opp: dict, my_move: in
             healed = _heal(manche, i, max(1, manche["max"][i] // 16), sides[i])
             if healed:
                 note(_held_event(i, "restes", f"récupère {healed} PV grâce aux Restes.", heal=healed))
-        elif item == "piquants" and manche["hp"][i] > 0:
+        elif item == "piquants" and manche["hp"][i] > 0 and sides[i].get("talent") != "barriere":
             lost = _hurt(manche, i, manche["max"][i] // 8)
             note(_held_event(i, "piquants", f"se blesse sur ses Piquants ({lost} PV).", dmg=lost))
-        elif item in ("orbe_toxique", "orbe_flamme") and manche["turn"] == 0 and not status[i]:
+        elif (item in ("orbe_toxique", "orbe_flamme") and manche["turn"] == 0 and not status[i]
+              and sides[i].get("talent") != "purification"):
             status[i] = "poison" if item == "orbe_toxique" else "brulure"
             note(_held_event(i, item, ("est empoisonnée par son Orbe Toxique." if item == "orbe_toxique"
                                        else "est brûlée par son Orbe Flamme."), inflict=status[i]))
+        # Talents de fin de tour.
+        talent = sides[i].get("talent")
+        if talent == "tempo" and manche["hp"][i] > 0:
+            changed, more = _change_stages(manche, sides, i, {"spe": 1}, False, used)
+            if changed:
+                note(_talent_event(i, "tempo", f"accélère (Tempo) : {_stage_text(changed)}.", boost=changed))
+            for line in more:
+                note(line)
+        elif talent == "lunatique" and manche["hp"][i] > 0:
+            up = [st for st in BOOST_STATS if manche["stages"][i].get(st, 0) < STAGE_MAX]
+            if up:
+                plus = rng.choice(up)
+                minus = rng.choice([st for st in BOOST_STATS if st != plus])
+                changed, more = _change_stages(manche, sides, i, {plus: 2, minus: -1}, False, used)
+                if changed:
+                    note(_talent_event(i, "lunatique", f"change d'humeur (Joueur lunatique) : {_stage_text(changed)}.",
+                                       boost=changed))
+                for line in more:
+                    note(line)
+    # L'âme de drake s'éteint au bout de ses tours.
+    terrain = manche.get("terrain")
+    if terrain:
+        terrain["turns"] -= 1
+        if terrain["turns"] <= 0 and min(manche["hp"]) > 0:
+            note({"who": "me", "event": "fin_terrain", "text": f"L'{terrain['name']} se dissipe."})
+        if terrain["turns"] <= 0:
+            manche["terrain"] = None
     manche["turn"] += 1
     return log
 
@@ -911,7 +1187,8 @@ def new_manche(me: dict, opp: dict, phase: str, lost=(False, False)) -> dict:
     hp = [max_hp(me, phase), max_hp(opp, phase)]
     return {"hp": list(hp), "max": list(hp), "turn": 0, "first": [False, False], "lost": list(lost),
             "status": [None, None], "sleep": [0, 0], "confusion": [0, 0], "used": [[], []],
-            "lock": [None, None], "boosted": [False, False], "stages": [{}, {}], "potion_used": [False, False]}
+            "lock": [None, None], "boosted": [False, False], "stages": [{}, {}], "potion_used": [False, False],
+            "terrain": None}
 
 
 def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed: int, max_turns: int = 60) -> bool:
@@ -921,8 +1198,11 @@ def auto_battle(rng: random.Random, me: dict, opp: dict, phase: str, wins_needed
     while max(wins) < wins_needed:
         manche = new_manche(me, opp, phase, lost)
         while min(manche["hp"]) > 0 and manche["turn"] < max_turns:
-            play_turn(rng, manche, me, opp, choose_attack(rng, me, opp, phase, hp_ratio=manche["hp"][0] / manche["max"][0]),
-                      phase)
+            mine = dict(me, stages=manche["stages"][0], status=manche["status"][0])
+            theirs = dict(opp, stages=manche["stages"][1], status=manche["status"][1])
+            play_turn(rng, manche, me, opp, choose_attack(rng, mine, theirs, phase,
+                                                          hp_ratio=manche["hp"][0] / manche["max"][0],
+                                                          terrain=manche.get("terrain")), phase)
         winner = 0 if manche["hp"][1] <= 0 or manche["hp"][0] > manche["hp"][1] else 1
         wins[winner] += 1
         lost[1 - winner] = True
