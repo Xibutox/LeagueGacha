@@ -395,3 +395,13 @@
 .kz-terrain[data-type="Mental"] { border-left-color: #a27cf0; }
 .kz-terrain[data-type="Mécanique"] { border-left-color: #f0b429; }
 .kz-terrain[data-type="Défensif"] { border-left-color: #52b788; }
+/* Règles repliées par défaut */
+.kz-help summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+.kz-help summary::-webkit-details-marker { display: none; }
+.kz-help summary h3 { margin: 0; }
+.kz-help summary::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform .2s; }
+.kz-help details:not([open]) summary::after { transform: rotate(-90deg); }
+.kz-help summary:focus-visible { outline: 2px solid var(--hextech); outline-offset: 4px; }
+.kz-help details[open] > ul { margin-top: 10px; }
+.kz-help details + p { margin: 12px 0 0; }
+@media (prefers-reduced-motion: reduce) { .kz-help summary::after { transition: none; } }
