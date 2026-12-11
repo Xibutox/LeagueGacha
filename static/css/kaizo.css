@@ -444,7 +444,11 @@
 .kz-type[data-type="Macro"], .kz-type[data-type="Mécanique"], .kz-type[data-type="Défensif"] { color: #0d1120; text-shadow: none; }
 .kz-type[data-type="Mental"], .kz-type[data-type="Agressif"] { background: color-mix(in srgb, var(--kz), #000 25%); }
 /* Hub : la barre d'en-tête ne double plus les boutons du bilan ou du prochain match sur PC. */
-@media (min-width: 701px) { .kz-hud .kz-hud-action { display: none; } .kz-hud { grid-template-columns: repeat(5, auto) minmax(140px, 1fr); } }
+/* Le bouton principal (Jouer, Continuer, Split suivant) reste dans la barre : pas besoin de défiler.
+   La colonne « À suivre » garde au moins 140 px pour ne jamais passer sous le bouton. */
+@media (min-width: 1101px) { .kz-hud { grid-template-columns: repeat(5, auto) minmax(140px, 1fr) auto; } }
+.kz-hud-next { min-width: 0; }
+.kz-hud-next b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kz-grid > aside { position: sticky; top: 80px; }
 @media (max-width: 900px) { .kz-grid > aside { position: static; } }
 @media (max-width: 700px) {
