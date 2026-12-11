@@ -48,6 +48,7 @@ urlpatterns = [
     path("kaizo/combat/", kaizo_views.kaizo_combat, name="kaizo_combat"),
     path("kaizo/attaque/", kaizo_views.kaizo_attack, name="kaizo_attack"),
     path("kaizo/suite/", kaizo_views.kaizo_continue, name="kaizo_continue"),
+    path("kaizo/boutique/", kaizo_views.kaizo_shop, name="kaizo_shop"),
     path("kaizo/objet/", kaizo_views.kaizo_equip, name="kaizo_equip"),
     path("kaizo/nouvelle-attaque/", kaizo_views.kaizo_offer, name="kaizo_offer"),
     path("kaizo/mercato/", kaizo_views.kaizo_mercato, name="kaizo_mercato"),

@@ -49,7 +49,7 @@
     <div class="kz-bag-row" id="kz-bag" hidden aria-label="Sac"></div>
     <div class="kz-end" id="kz-end" hidden>
       <p id="kz-end-text"></p>
-      <form method="post" action="{% url 'cards:kaizo_continue' %}">{% csrf_token %}<button class="btn btn-gold">Continuer</button></form>
+      <a class="btn btn-gold" href="{% url 'cards:kaizo' %}" id="kz-end-next">Voir le bilan et la boutique</a>
     </div>
   </div>
 
@@ -80,4 +80,4 @@
 {{ payload|json_script:"kz-payload" }}
 {% csrf_token %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=52" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/kaizo-common.js' %}?v=50" defer></script><script src="{% static 'js/kaizo.js' %}?v=53" defer></script>{% endblock %}

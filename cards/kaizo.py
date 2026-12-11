@@ -631,7 +631,8 @@ def scouting(state: dict, team_key: str) -> dict:
                        "mark": marks.get(str(pid), "") if pid is not None else ""})
     played = [h for h in state["history"] if h.get("opp") == team_key]
     return {"key": team_key, "roster": roster, "note": (notes.get("teams") or {}).get(team_key, ""),
-            "wins": sum(1 for h in played if h.get("won")), "losses": sum(1 for h in played if not h.get("won"))}
+            "wins": sum(1 for h in played if h.get("won")), "losses": sum(1 for h in played if not h.get("won")),
+            "marks": sum(1 for row in roster if row.get("mark"))}
 
 
 def next_match(state: dict) -> dict | None:
@@ -1043,6 +1044,30 @@ def held_catalog() -> dict:
     """Les objets tenus, avec l'icône de leur objet de LoL."""
     icons = lol_icon_urls(h["lol"] for h in R.HELD.values())
     return {key: {**item, "id": key, "icon": icons[item["lol"]]} for key, item in R.HELD.items()}
+
+
+def shop_open(state: dict) -> bool:
+    """La boutique s'ouvre après chaque match, tant que le résultat est affiché."""
+    return bool(state.get("result") and state["result"].get("kind") == "match")
+
+
+def buy_potion(run: KaizoRun, key: str) -> None:
+    """Achète un soin à la boutique d'après-match."""
+    state = run.state
+    me = state["me"]
+    if not shop_open(state):
+        raise GameError("La boutique n'ouvre qu'après un match.")
+    if key not in R.POTION_PRICES:
+        raise GameError("Ce soin n'est pas en vente.")
+    potions = me.setdefault("potions", {})
+    if sum(potions.values()) >= R.POTION_BAG_MAX:
+        raise GameError(f"Ton sac est plein ({R.POTION_BAG_MAX} soins au plus).")
+    price = R.POTION_PRICES[key]
+    if me["money"] < price:
+        raise GameError("Pas assez d'argent.")
+    me["money"] -= price
+    potions[key] = potions.get(key, 0) + 1
+    run.state = state
 
 
 def potion_catalog() -> dict:

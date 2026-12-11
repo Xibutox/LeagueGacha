@@ -120,6 +120,7 @@ class TestEveryPage(PageSweep):
         "site:cards_boostergift_add": (403,),
         # Fusionner, échanger, l'aperçu d'une équipe : en POST.
         "cards:fuse": (405,),
+        "cards:kaizo_shop": (405,),
         "cards:exchange": (405,),
         "cards:open_portal": (405,),
         "cards:choose_exchange": (405,),

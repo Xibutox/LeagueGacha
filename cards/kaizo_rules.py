@@ -527,6 +527,9 @@ POTIONS = {
                          "text": "Rend 60 PV et soigne le statut et la confusion."},
 }
 POTION_BAG_MAX = 5
+#: La boutique d'après-match : le prix de chaque soin. Un match rapporte
+#: environ 200 à 600 $, et l'argent sert aussi au mercato.
+POTION_PRICES = {"potion": 150, "biscuit": 350, "potion_corrompue": 500, "potion_rechargeable": 800}
 
 
 def potion_for_progress(rng: random.Random, progress: float) -> str:

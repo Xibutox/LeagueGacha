@@ -88,6 +88,9 @@ def kaizo_home(request):
         "result_held": held.get((state.get("result") or {}).get("held") or ""),
         "result_potion": potions.get((state.get("result") or {}).get("potion") or ""),
         "potions": [{**potions[k], "count": n} for k, n in (me.get("potions") or {}).items() if k in potions],
+        "shop": [{**potions[k], "price": price, "owned": (me.get("potions") or {}).get(k, 0)}
+                 for k, price in R.POTION_PRICES.items()] if kaizo.shop_open(state) else [],
+        "bag_count": sum((me.get("potions") or {}).values()), "bag_max": R.POTION_BAG_MAX,
         "history": kaizo.history_rows(state, held),
         "record_year": [sum(1 for h in state["history"] if h["won"]), sum(1 for h in state["history"] if not h["won"])],
     })
@@ -171,6 +174,12 @@ def kaizo_match(request, run):
 @_action
 def kaizo_continue(request, run):
     kaizo.continue_run(run)
+    return redirect("cards:kaizo")
+
+
+@_action
+def kaizo_shop(request, run):
+    kaizo.buy_potion(run, request.POST.get("potion", ""))
     return redirect("cards:kaizo")
 
 

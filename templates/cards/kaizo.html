@@ -42,7 +42,7 @@
   </section>
 
 {% else %}
-  {% include "cards/_kaizo_draw.html" %}
+  {% if not result %}{% include "cards/_kaizo_draw.html" %}{% endif %}
 
   <section class="kz-hud">
     <div><span class="muted small">Équipe</span><b>{{ run.team_name }}</b><span class="muted small">{{ state.league }}</span></div>
@@ -52,8 +52,6 @@
     <div><span class="muted small">Argent</span><b>{{ me.money }} $</b></div>
     <div class="kz-hud-next">
       {% if result %}
-        <span class="muted small">Dernier match</span>
-        <b>{% if result.kind == "match" %}{% if result.won %}Victoire{% else %}Défaite{% endif %} {{ result.wins.0 }}–{{ result.wins.1 }}{% else %}Fin d'étape{% endif %}</b>
       {% elif in_mercato %}
         <span class="muted small">À suivre</span><b>Mercato</b>
       {% elif planned %}
@@ -91,6 +89,30 @@
     <form method="post" action="{% url 'cards:kaizo_continue' %}">{% csrf_token %}<button class="btn btn-gold">Continuer</button></form>
   </section>
   {% endif %}
+
+  {% if shop %}
+  <section class="panel kz-shop" aria-labelledby="kz-shop-title">
+    <div class="kz-shop-head">
+      <h2 id="kz-shop-title">Boutique</h2>
+      <p class="small"><span class="muted">Argent</span> <b>{{ me.money }} $</b> · <span class="muted">Sac</span> <b>{{ bag_count }}/{{ bag_max }}</b></p>
+    </div>
+    <p class="small muted">Des soins pour les prochains matchs : une potion par manche, à la place d'une attaque. L'argent sert aussi au mercato.</p>
+    <ul class="kz-shop-list">
+      {% for p in shop %}
+      <li>
+        <img src="{{ p.icon }}" alt="" width="36" height="36">
+        <div><b>{{ p.name }}</b>{% if p.owned %} <span class="small muted">· {{ p.owned }} dans le sac</span>{% endif %}<p class="small muted">{{ p.text }}</p></div>
+        <form method="post" action="{% url 'cards:kaizo_shop' %}">{% csrf_token %}
+          <input type="hidden" name="potion" value="{{ p.id }}">
+          <button class="btn"{% if p.price > me.money or bag_count >= bag_max %} disabled title="{% if bag_count >= bag_max %}Sac plein{% else %}Pas assez d'argent{% endif %}"{% endif %}>Acheter · {{ p.price }} $</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if result %}{% include "cards/_kaizo_draw.html" %}{% endif %}
 
   {% if me.offer %}
   <section class="panel kz-offer">
@@ -143,7 +165,9 @@
       </div>
       <form method="post" action="{% url 'cards:kaizo_match' %}" class="kz-next-play">{% csrf_token %}<button class="btn btn-gold">Jouer le match</button></form>
     </div>
-    <h3 class="kz-notes-title">Ton carnet sur {{ opp.short }}</h3>
+    <details class="kz-scout">
+    <summary><span class="kz-scout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 3h11l3 3v15H5zM8 9h8M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <span>Carnet sur {{ opp.short }}{% if scout.marks or scout.note %} <span class="small muted">· {% if scout.marks %}{{ scout.marks }} repère{{ scout.marks|pluralize }}{% endif %}{% if scout.marks and scout.note %}, {% endif %}{% if scout.note %}une note{% endif %}</span>{% endif %}</span></summary>
     <ul class="kz-notes">
       {% for row in scout.roster %}
       <li class="kz-note-row{% if row.mark == '+' %} is-plus{% elif row.mark == '-' %} is-minus{% endif %}">
@@ -164,6 +188,7 @@
       <textarea id="kz-team-note" name="text" rows="2" maxlength="{{ note_max }}" placeholder="Ex. : rapide, frappe fort en spécial, craint le Mental">{{ scout.note }}</textarea>
       <button class="btn">Enregistrer la note</button>
     </form>
+    </details>
   </section>
   {% endif %}
 

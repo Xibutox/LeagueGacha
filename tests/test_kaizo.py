@@ -916,3 +916,47 @@ def test_the_player_can_pass_a_recharge_turn(client, django_user_model, pool):
     run.save()
     match = kaizo.play(run, 0)
     assert any(x.get("event") == "recharge" for x in match["log"])
+
+
+# --------------------------------------------------------------------- Boutique et carnet
+def _client_run(client, django_user_model, pool, name):
+    user = django_user_model.objects.create_user(name, password="x")
+    client.force_login(user)
+    team = next(iter(pool["teams"]))
+    return KaizoRun.objects.create(user=user, team_name="X", seed=name, state=kaizo.make_state(pool, team, name, 2026))
+
+
+def test_the_shop_opens_after_a_match_and_sells_potions(client, django_user_model, pool):
+    run = _client_run(client, django_user_model, pool, "boutique")
+    with pytest.raises(kaizo.GameError):
+        kaizo.buy_potion(run, "potion")  # pas de match joué
+    run.state["result"] = {"kind": "match", "won": True, "wins": [3, 1], "opp": "Y", "money": 300}
+    run.state["me"]["money"] = 1000
+    run.state["me"]["potions"] = {"potion": 2}
+    run.save()
+    page = client.get("/kaizo/").content.decode()
+    assert "Boutique" in page and "Acheter · 150 $" in page
+    response = client.post("/kaizo/boutique/", {"potion": "biscuit"})
+    assert response.status_code == 302
+    run.refresh_from_db()
+    assert run.state["me"]["money"] == 650 and run.state["me"]["potions"] == {"potion": 2, "biscuit": 1}
+    with pytest.raises(kaizo.GameError):
+        kaizo.buy_potion(run, "potion_rechargeable")  # 800 $ > 650 $
+    run.state["me"]["money"] = 10_000
+    kaizo.buy_potion(run, "potion")
+    kaizo.buy_potion(run, "potion")
+    with pytest.raises(kaizo.GameError):
+        kaizo.buy_potion(run, "potion")  # sac plein (5)
+    with pytest.raises(kaizo.GameError):
+        kaizo.buy_potion(run, "elixir")
+    run.state["result"] = None
+    assert not kaizo.shop_open(run.state)
+
+
+def test_the_opponent_notes_are_folded_before_the_match(client, django_user_model, pool):
+    run = _client_run(client, django_user_model, pool, "carnet-replie")
+    kaizo.enter_stage(run)
+    run.save()
+    page = client.get("/kaizo/").content.decode()
+    assert '<details class="kz-scout">' in page and "Carnet sur" in page
+    assert page.index("Jouer le match") < page.index('<details class="kz-scout">')

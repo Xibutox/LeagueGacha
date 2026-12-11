@@ -406,3 +406,27 @@
 .kz-help details + p { margin: 12px 0 0; }
 @media (prefers-reduced-motion: reduce) { .kz-help summary::after { transition: none; } }
 .kz-recharge-btn { grid-column: 1 / -1; border-style: dashed; }
+/* Carnet de l'adversaire, replié par défaut */
+.kz-scout { margin-top: 12px; border-top: 1px solid var(--steel); padding-top: 10px; }
+.kz-scout summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; font-weight: 600; }
+.kz-scout summary::-webkit-details-marker { display: none; }
+.kz-scout summary::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform .2s; }
+.kz-scout:not([open]) summary::after { transform: rotate(-90deg); }
+.kz-scout summary:focus-visible { outline: 2px solid var(--hextech); outline-offset: 4px; }
+.kz-scout-icon { display: grid; place-items: center; width: 30px; height: 30px; color: var(--gold); border: 1px solid var(--steel); background: var(--abyss); }
+.kz-scout[open] > .kz-notes { margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .kz-scout summary::after { transition: none; } }
+/* Boutique d'après-match */
+.kz-shop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.kz-shop-head h2, .kz-shop-head p { margin: 0; }
+.kz-shop-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.kz-shop-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px; background: var(--abyss); border: 1px solid var(--steel); }
+.kz-shop-list img { border: 1px solid #c8aa6e; }
+.kz-shop-list p { margin: 2px 0 0; }
+.kz-shop-list form { margin: 0; }
+@media (max-width: 600px) {
+  .kz-shop-list li { grid-template-columns: auto minmax(0, 1fr); }
+  .kz-shop-list form { grid-column: 1 / -1; }
+  .kz-shop-list .btn { width: 100%; }
+}
+.kz-hud-next:empty, .kz-hud-next:not(:has(b)) { visibility: hidden; }

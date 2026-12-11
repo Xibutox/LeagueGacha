@@ -619,7 +619,7 @@
     }
     if (e.key === "Enter" && !$("kz-end").hidden && tag !== "button") {
       e.preventDefault();
-      $("kz-end").querySelector("form").submit();
+      window.location.href = $("kz-end-next").href;
     }
   });
   renderSpeed();
